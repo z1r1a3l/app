@@ -176,6 +176,31 @@ async fn forward(
     }
 }
 
+struct LorebookCancellation<'a> {
+    runtime: &'a lettuce_inference::InferenceRuntime,
+    job_id: lettuce_types::JobId,
+}
+
+impl Drop for LorebookCancellation<'_> {
+    fn drop(&mut self) {
+        let _ = self.runtime.unregister_cancellation(self.job_id);
+    }
+}
+
+fn register_lorebook_cancellation<'a>(
+    runtime: &'a lettuce_inference::InferenceRuntime,
+    handle: &lettuce_jobs::handle::JobHandle,
+) -> Result<LorebookCancellation<'a>, ApiError> {
+    let job_id = handle.id();
+    // A retried attempt must not inherit a stale token, and an unregistered
+    // job makes every provider read fail immediately as Unavailable.
+    let _ = runtime.unregister_cancellation(job_id);
+    runtime
+        .register_cancellation(job_id, handle.cancellation_token())
+        .map_err(internal)?;
+    Ok(LorebookCancellation { runtime, job_id })
+}
+
 struct ClaimedEntry(crate::LorebookEntryClaimedWork);
 #[async_trait]
 impl ClaimedJob for ClaimedEntry {
@@ -189,7 +214,9 @@ impl ClaimedJob for ClaimedEntry {
     ) -> Result<(), ApiError> {
         let db = context.backend().database();
         let runtime = context.backend().inference_runtime();
+        let _cancellation = register_lorebook_cancellation(runtime, &self.0.handle)?;
         let sink = self.0.run.request_id;
+        let _ = runtime.unregister_stream(sink);
         let receiver = runtime.register_stream(sink).map_err(internal)?;
         let forwarder = tokio::spawn(forward(receiver, progress));
         let inference = crate::companion::companion_memory_host::JobOutputInference::new(
@@ -270,7 +297,9 @@ impl ClaimedJob for ClaimedKeyword {
     ) -> Result<(), ApiError> {
         let db = context.backend().database();
         let runtime = context.backend().inference_runtime();
+        let _cancellation = register_lorebook_cancellation(runtime, &self.0.handle)?;
         let sink = self.0.run.request_id;
+        let _ = runtime.unregister_stream(sink);
         let receiver = runtime.register_stream(sink).map_err(internal)?;
         let forwarder = tokio::spawn(forward(receiver, progress));
         let bounded = KeywordInference {
@@ -348,7 +377,9 @@ impl ClaimedJob for ClaimedWriter {
             return Ok(());
         };
         let runtime = context.backend().inference_runtime();
+        let _cancellation = register_lorebook_cancellation(runtime, &self.0.handle)?;
         let sink = self.0.run.request_id;
+        let _ = runtime.unregister_stream(sink);
         let receiver = runtime.register_stream(sink).map_err(internal)?;
         let forwarder = tokio::spawn(forward(receiver, progress));
         let inference = crate::companion::companion_memory_host::JobOutputInference::new(
@@ -416,7 +447,9 @@ impl ClaimedJob for ClaimedCoherence {
             return Ok(());
         };
         let runtime = context.backend().inference_runtime();
+        let _cancellation = register_lorebook_cancellation(runtime, &self.0.handle)?;
         let sink = self.0.run.request_id;
+        let _ = runtime.unregister_stream(sink);
         let receiver = runtime.register_stream(sink).map_err(internal)?;
         let forwarder = tokio::spawn(forward(receiver, progress));
         let inference = crate::companion::companion_memory_host::JobOutputInference::new(
@@ -483,7 +516,9 @@ impl ClaimedJob for ClaimedPlanner {
             return Ok(());
         };
         let runtime = context.backend().inference_runtime();
+        let _cancellation = register_lorebook_cancellation(runtime, &self.0.handle)?;
         let sink = self.0.run.request_id;
+        let _ = runtime.unregister_stream(sink);
         let receiver = runtime.register_stream(sink).map_err(internal)?;
         let forwarder = tokio::spawn(forward(receiver, progress));
         let inference = crate::companion::companion_memory_host::JobOutputInference::new(
