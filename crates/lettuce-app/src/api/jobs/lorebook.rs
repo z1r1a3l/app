@@ -522,3 +522,134 @@ impl ClaimedJob for ClaimedPlanner {
         Ok(())
     }
 }
+
+fn prompt_view(
+    id: Option<lettuce_types::PromptId>,
+    name: Option<String>,
+) -> Result<Option<crate::api::jobs::JobPromptView>, ApiError> {
+    match (id, name) {
+        (Some(id), Some(name)) => Ok(Some(crate::api::jobs::JobPromptView { id, name })),
+        (None, None) => Ok(None),
+        _ => Err(internal("the prompt view is incomplete")),
+    }
+}
+
+pub(crate) fn result_view(
+    context: &ApiContext,
+    job: &JobSnapshot,
+) -> Result<Option<crate::api::jobs::JobResultView>, ApiError> {
+    let key = job.idempotency_key.as_ref().map_or("", |key| key.as_str());
+    if !is_staged_key(key)
+        && !key.starts_with("lorebook-entry-generator-")
+        && !key.starts_with("lorebook-keyword-generator-")
+    {
+        return Ok(None);
+    }
+    let id = request_id(context, job)?;
+    let db = context.backend().database();
+    if key.starts_with("lorebook-entry-generator-") {
+        let run = db.load_lorebook_entry_run(id).map_err(internal)?;
+        return Ok(Some(crate::api::jobs::JobResultView {
+            outcome: crate::api::jobs::JobOutcomeView::LorebookEntry {
+                entry_id: run.entry_id.map(|id| id.to_string()),
+                status: format!("{:?}", run.status),
+            },
+            error: None,
+        }));
+    }
+    if key.starts_with("lorebook-keyword-generator-") {
+        let run = db.load_lorebook_keyword_run(id).map_err(internal)?;
+        return Ok(Some(crate::api::jobs::JobResultView {
+            outcome: crate::api::jobs::JobOutcomeView::LorebookKeyword {
+                keyword_id: run.keyword_id.map(|id| id.to_string()),
+                status: format!("{:?}", run.status),
+            },
+            error: None,
+        }));
+    }
+    if key.starts_with("staged-lorebook-writer-") || key.starts_with("staged-lorebook-refine-") {
+        let run = db.load_staged_lorebook_writer_run(id).map_err(internal)?;
+        return Ok(Some(crate::api::jobs::JobResultView {
+            outcome: crate::api::jobs::JobOutcomeView::StagedLorebookWriter {
+                plan_id: run.plan_id.to_string(),
+                status: format!("{:?}", run.status),
+            },
+            error: None,
+        }));
+    }
+    if key.starts_with("staged-lorebook-coherence-") {
+        let run = db.load_staged_lorebook_coherence_run(id).map_err(internal)?;
+        return Ok(Some(crate::api::jobs::JobResultView {
+            outcome: crate::api::jobs::JobOutcomeView::StagedLorebookCoherence {
+                status: format!("{:?}", run.status),
+            },
+            error: None,
+        }));
+    }
+    if is_planner_key(key) {
+        let run = db.load_staged_lorebook(id).map_err(internal)?;
+        return Ok(Some(crate::api::jobs::JobResultView {
+            outcome: crate::api::jobs::JobOutcomeView::StagedLorebookPlanner {
+                status: format!("{:?}", run.project.stage),
+            },
+            error: None,
+        }));
+    }
+    Ok(None)
+}
+
+pub(crate) fn subject_view(
+    context: &ApiContext,
+    job: &JobSnapshot,
+) -> Result<Option<crate::api::jobs::JobSubjectDetail>, ApiError> {
+    let key = job.idempotency_key.as_ref().map_or("", |key| key.as_str());
+    if !is_staged_key(key)
+        && !key.starts_with("lorebook-entry-generator-")
+        && !key.starts_with("lorebook-keyword-generator-")
+    {
+        return Ok(None);
+    }
+    let id = request_id(context, job)?;
+    let db = context.backend().database();
+    let detail = if key.starts_with("lorebook-entry-generator-") {
+        let run = db.load_lorebook_entry_run(id).map_err(internal)?;
+        crate::api::jobs::JobSubjectDetail::LorebookEntry {
+            entry_id: run.entry_id.map(|id| id.to_string()),
+            prompt: prompt_view(run.prompt_id, run.prompt_name.clone())?,
+        }
+    } else if key.starts_with("lorebook-keyword-generator-") {
+        let run = db.load_lorebook_keyword_run(id).map_err(internal)?;
+        crate::api::jobs::JobSubjectDetail::LorebookKeyword {
+            keyword_id: run.keyword_id.map(|id| id.to_string()),
+            prompt: prompt_view(run.prompt_id, run.prompt_name.clone())?,
+        }
+    } else if key.starts_with("staged-lorebook-writer-") || key.starts_with("staged-lorebook-refine-") {
+        let run = db.load_staged_lorebook_writer_run(id).map_err(internal)?;
+        let project = db.load_staged_lorebook(run.project_request_id).map_err(internal)?;
+        crate::api::jobs::JobSubjectDetail::StagedLorebookWriter {
+            project_id: project.project.id.to_string(),
+            plan_id: run.plan_id.to_string(),
+            prompt: prompt_view(run.prompt_id, run.prompt_name.clone())?,
+        }
+    } else if key.starts_with("staged-lorebook-coherence-") {
+        let project = db.load_staged_lorebook(id).map_err(internal)?;
+        let run = project
+            .coherence_runs
+            .iter()
+            .find(|run| run.request_id == id)
+            .ok_or_else(|| internal("the coherence input is missing"))?;
+        crate::api::jobs::JobSubjectDetail::LorebookProject {
+            project_id: project.project.id.to_string(),
+            prompt: prompt_view(run.prompt_id, run.prompt_name.clone())?,
+        }
+    } else if is_planner_key(key) {
+        let run = db.load_staged_lorebook(id).map_err(internal)?;
+        crate::api::jobs::JobSubjectDetail::LorebookProject {
+            project_id: run.project.id.to_string(),
+            prompt: prompt_view(run.planner_prompt_id, run.planner_prompt_name)?,
+        }
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(detail))
+}
