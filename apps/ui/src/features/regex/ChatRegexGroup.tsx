@@ -1,6 +1,6 @@
-// Fork: "Regex and macros of this chat" in chat settings. Switches for the
-// global and the characters' scripts in this chat, the chat's own scripts
-// (the `chat` regex scope) and its own `{{key}}` macros.
+// Fork: "Regex and macros of this chat" in chat settings. Switch for the
+// global scripts in this chat, the chat's own scripts (the `chat` regex
+// scope) and its own `{{key}}` macros.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Regex, Trash2 } from "lucide-react";
@@ -20,7 +20,7 @@ export function ChatRegexGroup({ conversationId }: { conversationId: string }) {
   const settings = useQuery({ queryKey: settingsKey(conversationId), queryFn: () => api.call("chatRegexSettingsGet", { conversation_id: conversationId }) });
   const data = settings.data;
   const summary = data
-    ? [data.skip_global && t("chatRegex.globalOff"), data.skip_character && t("chatRegex.characterOff"), data.macros.length > 0 && t("chatRegex.macroCount", { count: data.macros.length })].filter(Boolean).join(" · ")
+    ? [data.skip_global && t("chatRegex.globalOff"), data.macros.length > 0 && t("chatRegex.macroCount", { count: data.macros.length })].filter(Boolean).join(" · ")
     : "";
   return (
     <ListGroup label={t("chatRegex.section")}>
@@ -53,11 +53,6 @@ function ChatRegexBody({ conversationId, settings }: { conversationId: string; s
           title={t("chatRegex.useGlobal")}
           description={t("chatRegex.useGlobalHint")}
           trailing={<Switch checked={!settings.skip_global} aria-label={t("chatRegex.useGlobal")} onChange={(on) => void save({ skip_global: !on })} />}
-        />
-        <ListRow
-          title={t("chatRegex.useCharacter")}
-          description={t("chatRegex.useCharacterHint")}
-          trailing={<Switch checked={!settings.skip_character} aria-label={t("chatRegex.useCharacter")} onChange={(on) => void save({ skip_character: !on })} />}
         />
       </ListGroup>
       <RegexScopeList scope={{ kind: "chat", id: conversationId }} title={t("chatRegex.own")} hint={t("chatRegex.ownHint")} switchLabel={t("chatRegex.ownSwitch")} />
