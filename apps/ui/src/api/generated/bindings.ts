@@ -1111,20 +1111,24 @@ export type CertificatesView = {
 	revision: number,
 };
 
-/**  Global switch and 1–2 chapter limit. Off by default. */
-export type ChapterRecallConfigDto = {
-	enabled: boolean,
-	limit: number,
+export type ChapterAlwaysRecallListRequest = {
+	conversation_id: string,
 };
 
-export type ChapterAlwaysRecallListRequest = { conversation_id: string };
-
-export type ChapterAlwaysRecallListView = { unit_ids: string[] };
+export type ChapterAlwaysRecallListView = {
+	unit_ids: string[],
+};
 
 export type ChapterAlwaysRecallSetRequest = {
 	conversation_id: string,
 	part_id: string,
 	always_recall: boolean,
+};
+
+/**  Global switch and 1–2 chapter limit. Off by default. */
+export type ChapterRecallConfigDto = {
+	enabled: boolean,
+	limit: number,
 };
 
 /**
