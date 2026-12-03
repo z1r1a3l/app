@@ -20,6 +20,8 @@ pub(crate) mod companion_memory_loop;
 pub(crate) mod companion_memory_repair;
 pub(crate) mod companion_memory_run;
 pub(crate) mod companion_memory_summary;
+/* Fork: solo-compress when chapter merge cannot converge. */
+pub(crate) mod fork_summary_compact;
 pub(crate) mod companion_memory_terminal;
 pub(crate) mod companion_prompt_text;
 pub(crate) mod companion_soul_writer_dispatch;

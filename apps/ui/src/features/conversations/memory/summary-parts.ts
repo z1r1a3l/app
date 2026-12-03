@@ -37,3 +37,19 @@ export function partTier(part: MemorySummaryPartView): PartTier {
   if (part.kind !== "chapter") return part.kind;
   return part.level >= 2 ? "arc" : "chapter";
 }
+
+/** Index of the largest part that should be compressed when a merge cannot run. */
+export function nextCompress(parts: readonly MemorySummaryPartView[], tokenBudget: number): number | null {
+  if (budgetTokens(parts) <= tokenBudget) return null;
+  if (nextMerge(parts, 2).length >= 2) {
+    const oversized = parts.findIndex((part, index) => part.kind !== "seed" && (part.token_count ?? 0) > tokenBudget);
+    return oversized >= 0 ? oversized : null;
+  }
+  let best: { index: number; tokens: number } | null = null;
+  parts.forEach((part, index) => {
+    if (part.kind === "seed") return;
+    const tokens = part.token_count ?? 0;
+    if (!best || tokens > best.tokens) best = { index, tokens };
+  });
+  return best?.index ?? null;
+}

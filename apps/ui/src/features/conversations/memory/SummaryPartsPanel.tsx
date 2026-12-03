@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, Button, cn, confirm, EmptyState, icon, IconButton, ListGroup, Meter, Sheet, Spinner, Text, Textarea } from "@lettuceai/crisp";
 import type { MemorySummaryPartsView, MemorySummaryPartView } from "@/api/generated/bindings";
 import { queryKeys } from "@/api/query-keys";
-import { budgetTokens, joinSummaryParts, nextMerge, partTier, summarizedUpTo, type PartTier } from "./summary-parts";
+import { budgetTokens, joinSummaryParts, nextCompress, nextMerge, partTier, summarizedUpTo, type PartTier } from "./summary-parts";
 
 const tierTone: Record<PartTier, string> = {
   seed: "bg-fg-4",
@@ -49,6 +49,7 @@ export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear,
   const { parts } = view;
   const used = budgetTokens(parts);
   const merging = new Set(nextMerge(parts, view.chapter_size));
+  const compressing = nextCompress(parts, view.token_budget);
   const current = selected === null ? null : (parts[selected] ?? null);
 
   const replace = (index: number, next: string | null) => joinSummaryParts(parts.flatMap((part, position) => (position !== index ? [part.text] : next === null ? [] : [next])));
@@ -89,7 +90,7 @@ export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear,
         <div className="space-y-1.5">
           <Meter className="w-full" value={used} max={view.token_budget} thresholds={{ warning: 1, danger: 1.0001 }} label={t("memory.summary.parts.budget")} valueLabel={t("memory.summary.parts.budgetValue", { used, budget: view.token_budget })} />
           {used > view.token_budget ? (
-            <Text variant="hint">{t("memory.summary.parts.overBudget")}</Text>
+            <Text variant="hint">{t(merging.size >= 2 ? "memory.summary.parts.overBudget" : "memory.summary.parts.willCompress")}</Text>
           ) : merging.size > 0 ? (
             <Text variant="hint">{t("memory.summary.parts.nextMerge", { count: merging.size, budget: view.token_budget })}</Text>
           ) : null}
@@ -97,7 +98,7 @@ export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear,
       </div>
       <ListGroup label={t("memory.summary.parts.list")}>
         {parts.map((part, index) => (
-          <PartRow key={part.id ?? `pending:${index}`} part={part} mergesNext={merging.has(index)} onOpen={() => setSelected(index)} />
+          <PartRow key={part.id ?? `pending:${index}`} part={part} mergesNext={merging.has(index)} compressesNext={compressing === index} onOpen={() => setSelected(index)} />
         ))}
       </ListGroup>
       {current && selected !== null && (
@@ -158,7 +159,7 @@ function Coverage({ view, onPick }: { view: MemorySummaryPartsView; onPick: (ind
   );
 }
 
-function PartRow({ part, mergesNext = false, onOpen }: { part: MemorySummaryPartView; mergesNext?: boolean; onOpen: () => void }) {
+function PartRow({ part, mergesNext = false, compressesNext = false, onOpen }: { part: MemorySummaryPartView; mergesNext?: boolean; compressesNext?: boolean; onOpen: () => void }) {
   const { t } = useTranslation("conversations");
   const labels = usePartLabels();
   const span = labels.span(part);
@@ -171,6 +172,7 @@ function PartRow({ part, mergesNext = false, onOpen }: { part: MemorySummaryPart
         {part.origin === "user" && <Badge tone="accent">{t("memory.summary.parts.edited")}</Badge>}
         {part.pending && <Badge tone="info">{t("memory.summary.parts.pending")}</Badge>}
         {mergesNext && <Badge>{t("memory.summary.parts.mergesNext")}</Badge>}
+        {compressesNext && !mergesNext && <Badge>{t("memory.summary.parts.compressesNext")}</Badge>}
         <span className="flex-1" />
         {part.token_count !== null && <span className="text-fg-3">{t("memory.tokens", { count: part.token_count })}</span>}
       </div>

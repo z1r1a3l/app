@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MemorySummaryPartView } from "@/api/generated/bindings";
-import { budgetTokens, joinSummaryParts, nextMerge, summarizedUpTo } from "./summary-parts";
+import { budgetTokens, joinSummaryParts, nextCompress, nextMerge, summarizedUpTo } from "./summary-parts";
 
 const part = (kind: MemorySummaryPartView["kind"], level: number, start: number, end: number, tokens = 10): MemorySummaryPartView => ({
   id: `${kind}-${start}`, kind, level, origin: "model", message_start: start, message_end: end, text: `${kind} ${start}`, token_count: tokens, pending: false, source_count: 0,
@@ -25,5 +25,31 @@ describe("summary parts helpers", () => {
 
   it("reports how far the parts reach", () => {
     expect(summarizedUpTo([part("chapter", 1, 0, 12), part("cycle", 0, 12, 18)])).toBe(18);
+  });
+});
+
+describe("nextCompress", () => {
+  it("leaves compress empty when a merge can still run", () => {
+    const chapterAndPart = [part("chapter", 1, 0, 53, 3598), part("cycle", 0, 53, 65, 658)];
+    expect(nextMerge(chapterAndPart, 2)).toEqual([0, 1]);
+    expect(nextCompress(chapterAndPart, 4096)).toBeNull();
+  });
+
+  it("picks a single oversized chapter when there is nothing to merge", () => {
+    const single = [part("chapter", 1, 0, 53, 5000)];
+    expect(nextMerge(single, 2)).toEqual([]);
+    expect(nextCompress(single, 4096)).toBe(0);
+  });
+
+  it("picks the largest of a leftover over-budget pair that nextMerge already consumed? no — leftover one unit", () => {
+    const leftover = [part("seed", 0, 0, 0), part("chapter", 2, 0, 65, 4256)];
+    expect(nextMerge(leftover, 2)).toEqual([]);
+    expect(nextCompress(leftover, 4096)).toBe(1);
+  });
+
+  it("marks a part that already exceeds the whole budget even if a merge is planned", () => {
+    const parts = [part("chapter", 1, 0, 53, 5000), part("cycle", 0, 53, 65, 100)];
+    expect(nextMerge(parts, 2)).toEqual([0, 1]);
+    expect(nextCompress(parts, 4096)).toBe(0);
   });
 });

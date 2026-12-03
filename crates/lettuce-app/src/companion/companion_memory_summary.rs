@@ -452,6 +452,9 @@ impl<
             (request_context, usage, provider_request_id)
         };
 
+        // Fork: after a merge that does not shrink, compress the largest unit
+        // instead of stopping while still over budget.
+        let mut prefer_solo = false;
         loop {
             let active_tokens: u64 = active
                 .iter()
@@ -466,17 +469,37 @@ impl<
             if active_tokens <= u64::from(token_budget) {
                 break;
             }
-            let Some((level, group_indices)) = select_compaction_group(&active, chapter_size)
-            else {
-                break;
+            let selected = if prefer_solo {
+                None
+            } else {
+                select_compaction_group(&active, chapter_size)
+            };
+            let (level, group_indices, solo) = match selected {
+                Some((level, indices)) => (level, indices, false),
+                None => match crate::companion::fork_summary_compact::select_solo_compress(
+                    &active,
+                    token_budget,
+                ) {
+                    Some(index) => (active[index].level, vec![index], true),
+                    None => break,
+                },
             };
             let group: Vec<&MemorySummaryUnit> =
                 group_indices.iter().map(|&idx| &active[idx]).collect();
             let window_start = group[0].window_start;
             let window_end = group[group.len() - 1].window_end;
-            let next_level = level.saturating_add(1);
+            let next_level = if solo { level } else { level.saturating_add(1) };
             let group_tokens: u64 = group.iter().map(|unit| u64::from(unit.token_count)).sum();
-            let word_limit = chapter_word_limit(group_tokens, token_budget);
+            let other_tokens = active_tokens.saturating_sub(group_tokens);
+            let word_limit = if solo {
+                crate::companion::fork_summary_compact::solo_word_limit(
+                    group_tokens,
+                    other_tokens,
+                    token_budget,
+                )
+            } else {
+                chapter_word_limit(group_tokens, token_budget)
+            };
             let chapter_fallback_request = runtime_text
                 .render_with(
                     "summary_chapter_fallback_request",
@@ -553,8 +576,21 @@ impl<
                     group_tokens,
                     "chapter summary was not shorter than its inputs"
                 );
+                // Fork: a failed merge must not leave the budget stuck; try
+                // compressing the largest unit on the next pass.
+                if !solo
+                    && crate::companion::fork_summary_compact::select_solo_compress(
+                        &active,
+                        token_budget,
+                    )
+                    .is_some()
+                {
+                    prefer_solo = true;
+                    continue;
+                }
                 break;
             }
+            prefer_solo = false;
             let input_ids: Vec<_> = group.iter().map(|unit| unit.id).collect();
             let (time_start, time_end) = combined_time_range(&group)
                 .map_or((None, None), |(start, end)| (Some(start), Some(end)));
