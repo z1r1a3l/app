@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Avatar, Button, cn, icon, InlineMarkdown, MediaCard, relativeTime, Surface, tintFromName, useLongPress } from "@lettuceai/crisp";
 import type { ApiClient } from "@/api/client";
 import type { ConversationSummary } from "@/api/generated/bindings";
+import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
 import { useCardColors } from "../data/gradient";
 import type { HomeCharacter } from "../data/home-characters";
 
@@ -22,7 +23,7 @@ export function GalleryCard({ home, onOpen, onMenu, held }: { home: HomeCharacte
   return (
     <MediaCard
       title={character.name}
-      description={character.description ? <InlineMarkdown>{character.description}</InlineMarkdown> : t("noDescription")}
+      description={character.description ? <DescriptionMarkdown>{character.description}</DescriptionMarkdown> : t("noDescription")}
       image={character.avatar?.url ?? null}
       meta={home.latest ? relativeTime(home.latest.updated_at, undefined, i18n.language) : undefined}
       aria-haspopup="dialog"
@@ -51,7 +52,7 @@ export function HeroCard({ api, home, compact, onOpen, onMenu, held }: { api: Ap
   const { t, i18n } = useTranslation("home");
   const { character } = home;
   const lastChat = home.latest ? t("lastChat", { when: relativeTime(home.latest.updated_at, undefined, i18n.language).toLowerCase() }) : null;
-  const description = character.description ? <InlineMarkdown>{character.description}</InlineMarkdown> : t("noDescription");
+  const description = character.description ? <DescriptionMarkdown>{character.description}</DescriptionMarkdown> : t("noDescription");
   return (
     <Cover api={api} home={home} className={compact ? "min-h-64" : "min-h-72"} onMenu={onMenu} held={held}>
       {compact ? (

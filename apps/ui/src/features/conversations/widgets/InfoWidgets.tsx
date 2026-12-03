@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Avatar, Button, Chip, cn, icon, InlineMarkdown, Scale, Skeleton, Spinner } from "@lettuceai/crisp";
+import { Avatar, Button, Chip, cn, icon, Scale, Skeleton, Spinner } from "@lettuceai/crisp";
+import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
 import type { MemoryCategory } from "@/api/generated/bindings";
 import { companionStateQuery } from "../companion/queries";
 import { axes, signed } from "../companion/values";
@@ -25,9 +26,9 @@ function PersonCard({ node, person, caption, empty }: { node: Node<"character_in
         </div>
       </div>
       {person.description && (
-        <p className="mt-2.5 line-clamp-5 text-sm leading-relaxed text-fg-2">
-          <InlineMarkdown>{person.description}</InlineMarkdown>
-        </p>
+        <div className="mt-2.5 line-clamp-5 text-sm leading-relaxed text-fg-2">
+          <DescriptionMarkdown>{person.description}</DescriptionMarkdown>
+        </div>
       )}
     </WidgetCard>
   );

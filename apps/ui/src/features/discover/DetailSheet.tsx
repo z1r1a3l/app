@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, compactNumber, icon, Sheet, Skeleton } from "@lettuceai/crisp";
 import { openExternalUrl } from "@/api/external-links";
+import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
 import type { ApiClient } from "@/api/client";
 import type { DiscoverCard, DiscoverStats } from "@/api/generated/bindings";
 import { useDiscoverDetail } from "./data";
@@ -136,7 +137,7 @@ export function DetailSheet({
               {description && (
                 <section className="space-y-1">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-3">{t("discover.about")}</h3>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg-2">{description}</p>
+                  <DescriptionMarkdown className="text-sm leading-relaxed text-fg-2">{description}</DescriptionMarkdown>
                 </section>
               )}
               {detail.data?.greeting && (

@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { CharacterCard, cn, InlineMarkdown, useLongPress } from "@lettuceai/crisp";
+import { CharacterCard, cn, useLongPress } from "@lettuceai/crisp";
 import type { ApiClient } from "@/api/client";
 import type { CharacterSummary } from "@/api/generated/bindings";
+import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
 import { useCardColors } from "../data/gradient";
 
 export interface HomeCharacterCardProps {
@@ -19,7 +20,7 @@ export function HomeCharacterCard({ api, character, onOpen, onMenu, held }: Home
   return (
     <CharacterCard
       name={character.name}
-      description={character.description ? <InlineMarkdown>{character.description}</InlineMarkdown> : t("noDescription")}
+      description={character.description ? <DescriptionMarkdown>{character.description}</DescriptionMarkdown> : t("noDescription")}
       avatar={character.avatar?.url ?? null}
       banner={character.banner?.url ?? null}
       gradient={colors?.css ?? null}
