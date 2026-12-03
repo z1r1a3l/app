@@ -106,3 +106,13 @@ describe("fork chat macros", () => {
     expect(substituteMacros("{{Town}} / {{char}} / {{other}}", { char: "Eira", custom: { town: "Riverton", char: "x" } })).toBe("Riverton / Eira / {{other}}");
   });
 });
+
+describe("fork: seeded display random", () => {
+  it("re-running display scripts with the same seed gives identical HTML", async () => {
+    const { applyRegexScripts, seededRandom, placement } = await import("./engine");
+    const script = { ...(await import("./engine")).newScript("s1"), find_regex: "/<nav>/g", replace_string: "<!--ID:{{random::0::1::2::3::4::5::6::7::8::9::a::b::c::d::e::f}}{{random::0::1::2::3}}{{roll:1d20}}-->", placement: [placement.aiOutput], markdown_only: true };
+    const run = (seed: string) => applyRegexScripts([script], "<nav>", { placement: placement.aiOutput, target: "display", depth: 0 }, { random: seededRandom(seed) });
+    expect(run("m1:assistant")).toBe(run("m1:assistant"));
+    expect(run("m1:assistant")).toMatch(/^<!--ID:[0-9a-f][0-3]\d+-->$/);
+  });
+});

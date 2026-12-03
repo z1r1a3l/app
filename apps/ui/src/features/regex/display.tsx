@@ -27,11 +27,15 @@ export function RegexDisplayProvider({
     queryFn: () => api.call("regexConversationScripts", { conversation_id: conversationId }),
     staleTime: 30_000,
   });
+  // fork: key by content, not array identity, so a timeline re-render does not
+  // re-run every message's display scripts.
+  const idsKey = messageIds.join("\n");
   const depths = useMemo(() => {
     const map = new Map<string, number>();
-    messageIds.forEach((id, index) => map.set(id, messageIds.length - index - 1));
+    const ids = idsKey ? idsKey.split("\n") : [];
+    ids.forEach((id, index) => map.set(id, ids.length - index - 1));
     return map;
-  }, [messageIds]);
+  }, [idsKey]);
   const value = useMemo<RegexDisplay | null>(() => {
     const data = scripts.data;
     if (!data || data.scripts.length === 0) return null;

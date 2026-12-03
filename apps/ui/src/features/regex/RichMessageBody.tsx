@@ -3,7 +3,7 @@
  * own Shadow DOM so its styles never leak into the app (or other messages)
  * and the app's styles never break it.
  */
-import { useDeferredValue, useLayoutEffect, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderRichHtml } from "./rich-html";
 
 const BASE_CSS = `
@@ -25,7 +25,35 @@ details > summary { cursor: pointer; }
 export function RichMessageBody({ text }: { text: string }) {
   const host = useRef<HTMLDivElement>(null);
   const deferred = useDeferredValue(text);
-  const html = useMemo(() => renderRichHtml(deferred), [deferred]);
+  const fresh = useMemo(() => renderRichHtml(deferred), [deferred]);
+  // fork: never swap the DOM while a finger or mouse is down inside the HUD;
+  // a rewrite between pointerdown and click lands the tap on a detached node.
+  const pressed = useRef(false);
+  const [html, setHtml] = useState(fresh);
+  useEffect(() => {
+    if (!pressed.current) setHtml(fresh);
+  }, [fresh]);
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const down = () => { pressed.current = true; };
+    const up = () => {
+      if (!pressed.current) return;
+      pressed.current = false;
+      // let the click land first
+      window.setTimeout(() => setHtml(latest.current), 0);
+    };
+    element.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      element.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+  const latest = useRef(fresh);
+  latest.current = fresh;
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;

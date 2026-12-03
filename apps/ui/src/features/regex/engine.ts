@@ -37,6 +37,27 @@ export interface MacroValues {
   random?: (bound: number) => number;
 }
 
+/**
+ * Fork: a repeatable `{{random}}` / `{{roll}}` source for display regex. The
+ * same seed always gives the same sequence, so re-running a message's display
+ * scripts yields identical HTML (stable ids for radio groups and popovers,
+ * no DOM rewrite under the user's finger).
+ */
+export function seededRandom(key: string): (bound: number) => number {
+  let state = 2166136261;
+  for (let i = 0; i < key.length; i++) state = Math.imul(state ^ key.charCodeAt(i), 16777619) >>> 0;
+  if (state === 0) state = 1;
+  return (bound) => {
+    if (bound <= 1) return 0;
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state % bound;
+  };
+}
+
 export function newScript(id: string, name = ""): RegexScript {
   return {
     id,
@@ -115,7 +136,7 @@ function args(body: string, name: string): string[] | null {
   return null;
 }
 
-function roll(formula: string): string | null {
+function roll(formula: string, pick: (bound: number) => number = nextRandom): string | null {
   let f = formula.trim().toLowerCase().replaceAll(" ", "");
   if (/^\d+$/.test(f)) f = `1d${f}`;
   const m = f.match(/^(\d*)d(\d+)([+-]\d+)?$/);
@@ -124,7 +145,7 @@ function roll(formula: string): string | null {
   const sides = Number(m[2]);
   if (count === 0 || count > 1000 || sides === 0) return null;
   let total = Number(m[3] ?? 0);
-  for (let i = 0; i < count; i++) total += nextRandom(sides) + 1;
+  for (let i = 0; i < count; i++) total += pick(sides) + 1;
   return String(total);
 }
 
@@ -145,7 +166,7 @@ function resolve(body: string, values: MacroValues): string | null {
   let list = args(trimmed, "random");
   if (list) return list.length ? list[pick(list.length)]! : null;
   list = args(trimmed, "roll");
-  if (list) return list[0] !== undefined ? roll(list[0]) : null;
+  if (list) return list[0] !== undefined ? roll(list[0], pick) : null;
   list = args(trimmed, "getglobalvar");
   if (list) return list[0] !== undefined ? (values.globalVars?.[list[0].trim()] ?? "") : null;
   list = args(trimmed, "getvar");
