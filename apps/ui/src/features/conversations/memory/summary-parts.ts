@@ -42,14 +42,15 @@ export function partTier(part: MemorySummaryPartView): PartTier {
 export function nextCompress(parts: readonly MemorySummaryPartView[], tokenBudget: number): number | null {
   if (budgetTokens(parts) <= tokenBudget) return null;
   if (nextMerge(parts, 2).length >= 2) {
-    const oversized = parts.findIndex((part, index) => part.kind !== "seed" && (part.token_count ?? 0) > tokenBudget);
+    const oversized = parts.findIndex((part) => part.kind !== "seed" && (part.token_count ?? 0) > tokenBudget);
     return oversized >= 0 ? oversized : null;
   }
-  let best: { index: number; tokens: number } | null = null;
-  parts.forEach((part, index) => {
-    if (part.kind === "seed") return;
+  let best = -1;
+  let bestTokens = -1;
+  for (const [index, part] of parts.entries()) {
+    if (part.kind === "seed") continue;
     const tokens = part.token_count ?? 0;
-    if (!best || tokens > best.tokens) best = { index, tokens };
-  });
-  return best?.index ?? null;
+    if (tokens > bestTokens) { best = index; bestTokens = tokens; }
+  }
+  return best >= 0 ? best : null;
 }

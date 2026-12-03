@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, compactNumber, icon, Sheet, Skeleton } from "@lettuceai/crisp";
 import { openExternalUrl } from "@/api/external-links";
-import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
+import { DescriptionMarkdown } from "@/features/fork-markdown";
 import type { ApiClient } from "@/api/client";
 import type { DiscoverCard, DiscoverStats } from "@/api/generated/bindings";
 import { useDiscoverDetail } from "./data";

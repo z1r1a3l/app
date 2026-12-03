@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Avatar, Button, cn, icon, InlineMarkdown, MediaCard, relativeTime, Surface, tintFromName, useLongPress } from "@lettuceai/crisp";
 import type { ApiClient } from "@/api/client";
 import type { ConversationSummary } from "@/api/generated/bindings";
-import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
+import { DescriptionMarkdown } from "@/features/fork-markdown";
 import { useCardColors } from "../data/gradient";
 import type { HomeCharacter } from "../data/home-characters";
 

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar, Button, Chip, cn, icon, Scale, Skeleton, Spinner } from "@lettuceai/crisp";
-import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
+import { DescriptionMarkdown } from "@/features/fork-markdown";
 import type { MemoryCategory } from "@/api/generated/bindings";
 import { companionStateQuery } from "../companion/queries";
 import { axes, signed } from "../companion/values";

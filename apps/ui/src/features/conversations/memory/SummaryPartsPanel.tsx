@@ -214,7 +214,7 @@ interface PartDrawerProps {
   busy: boolean;
   title: string;
   alwaysRecall?: boolean;
-  onAlwaysRecall?: (on: boolean) => void;
+  onAlwaysRecall?: ((on: boolean) => void) | undefined;
   onClose: () => void;
   onSave: (text: string) => void;
   onDelete: () => void;

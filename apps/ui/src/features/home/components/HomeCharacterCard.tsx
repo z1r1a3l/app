@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { CharacterCard, cn, useLongPress } from "@lettuceai/crisp";
 import type { ApiClient } from "@/api/client";
 import type { CharacterSummary } from "@/api/generated/bindings";
-import { DescriptionMarkdown } from "@/features/fork-markdown/DescriptionMarkdown";
+import { DescriptionMarkdown } from "@/features/fork-markdown";
 import { useCardColors } from "../data/gradient";
 
 export interface HomeCharacterCardProps {
