@@ -217,6 +217,17 @@ pub(super) fn sample_json<R: Read>(reader: R) -> (Option<Value>, bool) {
     }
 }
 
+/// `prompts` as a list of entries (with SillyTavern's `identifier` or a
+/// `prompt_order`) and no lorebook `entries`.
+fn looks_like_st_preset(value: &Value) -> bool {
+    value.get("entries").is_none()
+        && value.get("kind").is_none()
+        && value.get("prompts").and_then(Value::as_array).is_some_and(|prompts| {
+            value.get("prompt_order").is_some_and(Value::is_array)
+                || prompts.iter().any(|prompt| prompt.get("identifier").is_some())
+        })
+}
+
 fn json_kind(value: &Value) -> dto::FileKind {
     if value.pointer("/schema/name").and_then(Value::as_str) == Some("UEC")
         && value
@@ -233,6 +244,11 @@ fn json_kind(value: &Value) -> dto::FileKind {
             Some("model_profile") => dto::FileKind::ModelFile,
             _ => dto::FileKind::Other,
         };
+    }
+    // fork: a SillyTavern preset must not fall into the world-info reader, which
+    // accepts any named object (missing `entries` default to none).
+    if looks_like_st_preset(value) {
+        return dto::FileKind::PromptPreset;
     }
     let text = value.to_string();
     match value.get("kind").and_then(Value::as_str) {
@@ -508,5 +524,49 @@ mod tests {
         assert!(read.load(Ordering::SeqCst) > 300_000_000);
         assert_eq!(value.as_array().map(Vec::len), Some(SAMPLE_ITEMS));
         assert!(value.to_string().len() < 64 * 1024);
+    }
+}
+
+#[cfg(test)]
+mod fork_preset_kind_tests {
+    use super::*;
+
+    /// A SillyTavern chat-completion preset: `prompts` + `prompt_order`, often
+    /// with a top-level `name` (Tavo/Vexa exports), sampler keys and
+    /// `extensions.regex_scripts`.
+    fn st_preset(with_name: bool) -> Value {
+        let mut value = serde_json::json!({
+            "prompts": [{"identifier": "main", "name": "Main", "role": "system", "content": "Be good.", "enabled": true}],
+            "prompt_order": [{"character_id": 100000, "order": [{"identifier": "main", "enabled": true}]}],
+            "temperature": 1, "openai_max_context": 128000,
+            "extensions": {"regex_scripts": []},
+        });
+        if with_name {
+            value["name"] = "Vexa v1.0".into();
+        }
+        value
+    }
+
+    #[test]
+    fn a_named_st_preset_is_a_prompt_preset_not_an_empty_lorebook() {
+        assert_eq!(json_kind(&st_preset(true)), dto::FileKind::PromptPreset);
+        assert_eq!(json_kind(&st_preset(false)), dto::FileKind::PromptPreset);
+    }
+
+    #[test]
+    fn a_world_info_file_stays_a_lorebook() {
+        let book = serde_json::json!({"name": "Book", "entries": {"0": {"key": ["a"], "content": "x"}}});
+        assert_eq!(json_kind(&book), dto::FileKind::Lorebook);
+    }
+
+    /// Third-party fixture kept outside the repo; a no-op without it.
+    #[test]
+    fn full_vexa_preset_is_detected_as_a_prompt_preset() {
+        let Ok(bytes) = std::fs::read("/workspace/vexa-official/ST.+.Tavo.Vexa.v1.0.json") else {
+            return;
+        };
+        let (value, single) = sample_json(&bytes[..]);
+        assert!(single);
+        assert_eq!(json_kind(&value.expect("sampled")), dto::FileKind::PromptPreset);
     }
 }
