@@ -368,6 +368,12 @@ const MIGRATION_9009: Migration = Migration {
     sql: include_str!("../migrations/9009_fork_memory_turns_zero_based.sql"),
 };
 
+/// Fork-only migration; see migrations/9010_fork_lorebook_changes.sql.
+const MIGRATION_9010: Migration = Migration {
+    id: 9010,
+    sql: include_str!("../migrations/9010_fork_lorebook_changes.sql"),
+};
+
 const MIGRATIONS: &[Migration] = &[
     MIGRATION_1,
     MIGRATION_2,
@@ -427,6 +433,7 @@ const MIGRATIONS: &[Migration] = &[
     MIGRATION_9007,
     MIGRATION_9008,
     MIGRATION_9009,
+    MIGRATION_9010,
 ];
 
 const PROVIDER_CONFIG_FORMAT_VERSION: u32 = 1;
@@ -6392,6 +6399,7 @@ mod tests {
                 "fork_helper_deltas",
                 "fork_helper_locks",
                 "fork_helper_scopes",
+                "fork_lorebook_changes",
                 "fork_macro_rolls",
                 "fork_memory_turns",
                 "fork_regex_scopes",
@@ -6646,6 +6654,14 @@ pub use fork_helper::{
     HelperScopeKind as ForkHelperScopeKind, MAX_HELPER_HISTORY,
 };
 mod fork_memory_turns;
+mod fork_lorebook_changes;
+pub use fork_lorebook_changes::{
+    ChatAnchor as ForkLorebookChatAnchor, LorebookChangeKind as ForkLorebookChangeKind,
+    LorebookChangeOrigin as ForkLorebookChangeOrigin,
+    LorebookChangeProvenance as ForkLorebookChangeProvenance,
+    LorebookChangeRow as ForkLorebookChangeRow, LorebookChangeScope as ForkLorebookChangeScope,
+    authored_eq as fork_lorebook_authored_eq,
+};
 pub use fork_memory_turns::MemoryTurnRange as ForkMemoryTurnRange;
 
 mod fork_chapter_recall;

@@ -122,6 +122,9 @@ pub struct ProviderBackupGraph {
     /// fork: folded-chapter recall settings; left out when empty.
     #[serde(default, skip_serializing_if = "crate::ForkChapterRecallBackup::is_empty")]
     pub fork_chapter_recall: crate::ForkChapterRecallBackup,
+    /// fork: lorebook change history and chat overlays; left out when empty.
+    #[serde(default, skip_serializing_if = "crate::ForkLorebookBackup::is_empty")]
+    pub fork_lorebook: crate::ForkLorebookBackup,
     pub accounts: Vec<ProviderAccount>,
     pub profiles: Vec<ModelProfile>,
     pub prompts: Vec<PromptDocument>,
@@ -1933,6 +1936,7 @@ mod tests {
             fork_helper: crate::ForkHelperBackup::default(),
             fork_memory_turns: crate::ForkMemoryTurnsBackup::default(),
             fork_chapter_recall: crate::ForkChapterRecallBackup::default(),
+            fork_lorebook: crate::ForkLorebookBackup::default(),
             version: PROVIDER_BACKUP_GRAPH_VERSION,
             accounts: vec![ProviderAccount {
                 id: ProviderAccountId::new(),

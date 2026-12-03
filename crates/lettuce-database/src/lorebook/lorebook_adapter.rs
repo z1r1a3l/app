@@ -532,7 +532,10 @@ pub(crate) fn replace_lorebook_details(
     for entry in &details.entries {
         insert_entry(tx, entry)?;
     }
-    load_required(tx, details.book.id)
+    let loaded = load_required(tx, details.book.id)?;
+    // fork: lorebook change history (fork_lorebook_changes.rs).
+    crate::fork_lorebook_changes::record_in(tx, &current, &loaded).map_err(db_error)?;
+    Ok(loaded)
 }
 
 /// Creates a lorebook with `entries` inside `tx`.

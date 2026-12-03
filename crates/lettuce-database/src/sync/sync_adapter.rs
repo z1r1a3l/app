@@ -1589,6 +1589,12 @@ fn supported_change(change: &CanonicalChange) -> Result<bool, IncomingChangeErro
             crate::fork_chat_overrides::SYNC_SCHEMA,
             crate::fork_chat_overrides::SYNC_VERSION,
         )
+        // fork: lorebook change history and chat overlays.
+        | (
+            crate::fork_lorebook_changes::SYNC_KIND,
+            crate::fork_lorebook_changes::SYNC_SCHEMA,
+            crate::fork_lorebook_changes::SYNC_VERSION,
+        )
         | (
             lettuce_sync::CHARACTER_LOREBOOK_BINDINGS_SYNC_KIND
             | lettuce_sync::PERSONA_LOREBOOK_BINDINGS_SYNC_KIND
@@ -3210,6 +3216,16 @@ row_codec!(
     no_assets
 );
 
+// fork: lorebook change history and chat overlays.
+row_codec!(
+    FORK_LOREBOOK_CHANGE_CODEC,
+    crate::fork_lorebook_changes::SYNC_KIND,
+    crate::fork_lorebook_changes::SYNC_SCHEMA,
+    crate::fork_lorebook_changes::SYNC_VERSION,
+    crate::fork_lorebook_changes::SYNC_ROWS,
+    no_assets
+);
+
 // fork: helper model settings, switches and tracker changes.
 row_codec!(
     FORK_HELPER_CONFIG_CODEC,
@@ -3465,7 +3481,7 @@ const CONVERSATION_MESSAGE_CODEC: SnapshotCodec = SnapshotCodec {
 
 /// Aggregates journaled by comparing their current state with the latest
 /// journaled snapshot, in dependency order (deletes run in reverse).
-const SCANNED_CODECS: [&SnapshotCodec; 51] = [
+const SCANNED_CODECS: [&SnapshotCodec; 52] = [
     &PROVIDER_ACCOUNT_CODEC,
     &MODEL_PROFILE_CODEC,
     &PERSONA_CODEC,
@@ -3517,6 +3533,7 @@ const SCANNED_CODECS: [&SnapshotCodec; 51] = [
     &FORK_HELPER_LOCK_CODEC,
     &FORK_CHAPTER_RECALL_CODEC,
     &FORK_CHAT_OVERRIDE_CODEC,
+    &FORK_LOREBOOK_CHANGE_CODEC,
 ];
 
 fn snapshot_codec(kind: &str) -> Option<&'static SnapshotCodec> {
