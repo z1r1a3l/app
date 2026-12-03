@@ -18,7 +18,7 @@ import { SceneImageStatus } from "../scene-images/SceneImageStatus";
 import { MessageImageViewer } from "./MessageImageViewer";
 import { useOverlayBack } from "@/shared/hooks/useOverlayBack";
 import { formatMessageTime } from "@/shared/formatting/messageTime";
-import { RichMessageBody, useRegexDisplay } from "@/features/regex";
+import { hudAppearance, RichMessageBody, useNarrowScreen, useRegexDisplay, type DisplayText } from "@/features/regex";
 import { HelperPlaque } from "@/features/fork-helper";
 
 function EmbeddedImageViewer({ image, onClose }: { image: { src: string; alt: string }; onClose: () => void }) {
@@ -40,6 +40,10 @@ export function MessageBody({ text, query }: { text: string; query: string }) {
 /** fork: a message body after display regex scripts; HTML results render in a Shadow DOM. */
 export function RegexedBody({ text, role, messageId, query }: { text: string; role: string; messageId: string | null; query: string }) {
   const shown = useRegexDisplay(text, role, messageId);
+  return <ShownBody shown={shown} query={query} />;
+}
+
+function ShownBody({ shown, query }: { shown: DisplayText; query: string }) {
   return shown.rich ? <RichMessageBody text={shown.text} /> : <MessageBody text={shown.text} query={query} />;
 }
 
@@ -150,9 +154,11 @@ function Row({
   onSceneImage,
 }: MessageRowProps) {
   const look = useChatLook();
-  const appearance = useMessageAppearance();
   const author = authorOf(participants, message);
   const media = mediaOf(message);
+  // fork: run display regex here so a HUD message can take the phone's full width.
+  const shown = useRegexDisplay(displayTextOf(message, participants), message.role, message.id);
+  const appearance = hudAppearance(useMessageAppearance(), shown.rich, useNarrowScreen());
   const inlineScene = message.role === "scene" && media.length > 0;
   const picturesBelow = message.role === "assistant" ? media.filter((item) => item.kind === "image" || item.kind === null) : [];
   const attachments = message.role === "assistant" ? media.filter((item) => item.kind !== "image" && item.kind !== null) : media;
@@ -195,7 +201,7 @@ function Row({
         {inlineScene ? (
           <SceneBody message={message} participants={participants} query={query} />
         ) : (
-          <RegexedBody text={displayTextOf(message, participants)} role={message.role} messageId={message.id} query={query} />
+          <ShownBody shown={shown} query={query} />
         )}
         {picturesBelow.length > 0 && <div className="mt-2"><Attached media={picturesBelow} /></div>}
         {message.scene_image && <SceneImageStatus conversationId={conversationId} message={message} onReview={onSceneImage} />}

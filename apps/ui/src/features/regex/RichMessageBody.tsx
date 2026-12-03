@@ -5,22 +5,9 @@
  */
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderRichHtml } from "./rich-html";
+import { HUD_BASE_CSS } from "./mobile-hud";
 
-const BASE_CSS = `
-:host { display: block; contain: layout paint; overflow-wrap: anywhere; line-height: 1.6; }
-.lettuce-rich { color: inherit; font: inherit; }
-.lettuce-rich > :first-child { margin-top: 0; }
-.lettuce-rich > :last-child { margin-bottom: 0; }
-p { margin: 0 0 0.75em; }
-em { color: color-mix(in oklab, currentColor 72%, transparent); }
-a { color: var(--color-accent, #7aa2ff); }
-img { max-width: 100%; height: auto; }
-pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
-pre { white-space: pre-wrap; overflow-x: auto; }
-blockquote { margin: 0.5em 0; padding-left: 0.8em; border-left: 3px solid color-mix(in oklab, currentColor 25%, transparent); }
-table { border-collapse: collapse; max-width: 100%; }
-details > summary { cursor: pointer; }
-`;
+const BASE_CSS = HUD_BASE_CSS;
 
 export function RichMessageBody({ text }: { text: string }) {
   const host = useRef<HTMLDivElement>(null);
@@ -82,5 +69,6 @@ export function RichMessageBody({ text }: { text: string }) {
       if (input && (input.type === "checkbox" || input.type === "radio") && value) input.checked = true;
     });
   }, [html]);
-  return <div ref={host} data-rich-message="" className="select-text" />;
+  // fork: offscreen HUDs skip layout and paint (item 9); `auto` keeps the last measured height.
+  return <div ref={host} data-rich-message="" className="select-text w-full [content-visibility:auto] [contain-intrinsic-size:auto_480px]" />;
 }
