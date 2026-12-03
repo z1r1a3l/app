@@ -2,7 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "@/api/client";
 import type {
-  LorebookEntriesMutateRequest,
+  ForkLorebookApplyRequest_Deserialize,
   LorebookEntryDraftRequest,
   LorebookEntryDraftResult,
   LorebookEntryView,
@@ -49,8 +49,8 @@ export function recentMessageIds(messages: readonly TimelineMessage[], count: nu
 }
 
 export type DraftOutcome =
-  | { kind: "draft"; draft: LorebookEntryDraftResult }
-  | { kind: "none"; reason: string | null };
+  | { kind: "draft"; draft: LorebookEntryDraftResult; jobId: string }
+  | { kind: "none"; reason: string | null; jobId: string };
 
 export class DraftJobError extends Error {
   readonly code: string;
@@ -75,8 +75,8 @@ export async function runEntryDraft(
   signal.addEventListener("abort", onAbort, { once: true });
   try {
     const job = await watchJob(api, accepted.job_id, () => undefined, signal);
-    if (job.state === "succeeded" && job.result?.type === "lorebook_entry_draft") return { kind: "draft", draft: job.result.draft };
-    if (job.state === "succeeded" && job.result?.type === "lorebook_no_entry") return { kind: "none", reason: job.result.reason };
+    if (job.state === "succeeded" && job.result?.type === "lorebook_entry_draft") return { kind: "draft", draft: job.result.draft, jobId: accepted.job_id };
+    if (job.state === "succeeded" && job.result?.type === "lorebook_no_entry") return { kind: "none", reason: job.result.reason, jobId: accepted.job_id };
     throw new DraftJobError(job.state === "cancelled" ? "cancelled" : job.failure?.code ?? "unknown");
   } finally {
     signal.removeEventListener("abort", onAbort);
@@ -159,11 +159,14 @@ export interface Proposal {
   title: string;
   content: string;
   keywords: string[];
+  /** The draft job that proposed it (recorded in the lorebook history). */
+  jobId: string | null;
 }
 
-export function proposalOf(entry: LorebookEntryView, draft: LorebookEntryDraftResult): Proposal {
+export function proposalOf(entry: LorebookEntryView, draft: LorebookEntryDraftResult, jobId: string | null = null): Proposal {
   return {
     entry,
+    jobId,
     title: draft.title.trim() || entry.title,
     content: draft.content.trim(),
     keywords: draft.keywords.length > 0 ? draft.keywords : entry.keywords,
@@ -180,15 +183,36 @@ export function changes(proposal: Proposal): boolean {
   );
 }
 
-/** One revision-checked write that applies every accepted proposal. */
-export function applyRequest(book: LorebookView_Serialize, accepted: readonly Proposal[]): LorebookEntriesMutateRequest {
+/** The newest of `ids` in timeline order: the anchor of a write drafted from them. */
+export function newestSource(messages: readonly TimelineMessage[], ids: readonly string[]): string | null {
+  const wanted = new Set(ids);
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (wanted.has(messages[index]!.id)) return messages[index]!.id;
+  }
+  return null;
+}
+
+/**
+ * One revision-checked write that applies every accepted proposal, recorded in
+ * the lorebook history with this chat, the anchor message and each draft job.
+ */
+export function applyRequest(
+  book: LorebookView_Serialize,
+  accepted: readonly Proposal[],
+  conversationId: string,
+  anchorMessageId: string | null,
+): ForkLorebookApplyRequest_Deserialize {
   return {
     client_operation_id: crypto.randomUUID(),
     lorebook_id: book.lorebook.id,
     expected_revision: book.lorebook.revision,
-    mutations: accepted.map((proposal) => {
+    scope: "global",
+    origin: "chat_review",
+    conversation_id: conversationId,
+    anchor_message_id: anchorMessageId,
+    changes: accepted.map((proposal) => {
       const current = book.entries.find((entry) => entry.id === proposal.entry.id) ?? proposal.entry;
-      return {
+      return { job_id: proposal.jobId, mutation: {
         type: "update" as const,
         entry_id: current.id,
         entry: {
@@ -203,12 +227,9 @@ export function applyRequest(book: LorebookView_Serialize, accepted: readonly Pr
           content: proposal.content,
           priority: current.priority,
         },
-      };
+      } };
     }),
   };
 }
 
-/** Words in any script (Cyrillic included), runs of spaces and punctuation as separate tokens. */
-export function tokens(text: string): string[] {
-  return text.match(/[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]+/gu) ?? [];
-}
+export { tokens } from "@/features/fork-lorebook-history";

@@ -2,7 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@lettuceai/crisp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LorebookEntriesMutateRequest, LorebookEntryDraftRequest, LorebookView_Serialize } from "@/api/generated/bindings";
+import type {
+  ForkLorebookApplyRequest_Deserialize,
+  ForkLorebookChangeView,
+  ForkLorebookRevertRequest,
+  LorebookEntriesMutateRequest,
+  LorebookEntryDraftRequest,
+  LorebookView_Serialize,
+} from "@/api/generated/bindings";
 import { createMockTransport, mockAppStatus, type MockCallHandlers } from "@/api/mock-transport";
 import { App } from "@/app/bootstrap/App";
 import { createAppRuntime } from "@/app/bootstrap/runtime";
@@ -36,6 +43,9 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
   const terms = fixtureBook("terms", "Terminology", [fixtureEntry("t1", "Knot", "Unit of speed.", ["knot"])]);
   const draftRequests: LorebookEntryDraftRequest[] = [];
   const writes: LorebookEntriesMutateRequest[] = [];
+  const applies: ForkLorebookApplyRequest_Deserialize[] = [];
+  const reverts: ForkLorebookRevertRequest[] = [];
+  const history: ForkLorebookChangeView[] = [];
   let jobs = 0;
   const calls: MockCallHandlers = {
     appStatus: () => ok({ ...mockAppStatus, ui_state: { onboarding: { completed: true } } }),
@@ -62,6 +72,19 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
       world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
       return ok(world);
     },
+    forkLorebookApply: (request) => {
+      applies.push(request);
+      writes.push({ ...request, mutations: request.changes.map((change) => change.mutation) } as never);
+      world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
+      return ok(world);
+    },
+    forkLorebookHistory: () => ok({ changes: history }),
+    forkLorebookRevert: (request) => {
+      reverts.push(request);
+      if (!request.force) return { status: "error" as const, error: { code: "conflict" as const, message: "lorebook_entry_changed_since", details: null } };
+      world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
+      return ok(world);
+    },
   };
   const streams = {
     jobWatch: (args: unknown) => {
@@ -71,7 +94,7 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
       return ok(fixtureJob(job_id, drafts[key] ?? { type: "lorebook_no_entry", reason: "Nothing new." }));
     },
   };
-  return { calls, streams, draftRequests, writes };
+  return { calls, streams, draftRequests, writes, applies, reverts, history };
 }
 
 async function open(store: ReturnType<typeof backend>) {
@@ -142,6 +165,14 @@ describe("chat lorebook shortcut", () => {
       lorebook_id: "world",
       mutations: [{ type: "update", entry_id: "e1", entry: { content: "A tavern run by Mara since last winter.", keywords: ["salt anchor", "tavern", "mara"] } }],
     });
+    // Recorded in the lorebook history with this chat, the newest source message and the draft job.
+    expect(store.applies[0]).toMatchObject({
+      scope: "global",
+      origin: "chat_review",
+      conversation_id: "c1",
+      anchor_message_id: "a2",
+      changes: [{ job_id: "job-1" }],
+    });
   });
 
   it("rejected proposals are never written", async () => {
@@ -159,6 +190,41 @@ describe("chat lorebook shortcut", () => {
     await waitFor(() => expect(store.writes).toHaveLength(1));
     expect(store.writes[0]!.mutations).toHaveLength(1);
     expect(store.writes[0]!.mutations[0]).toMatchObject({ entry_id: "e2" });
+  });
+});
+
+describe("lorebook history", () => {
+  it("shows a book's changes and reverts one, asking again when the entry changed since", async () => {
+    const store = backend();
+    const before = fixtureEntry("e1", "Salt Anchor", "A tavern run by Bren.", ["salt anchor"]);
+    store.history.push({
+      id: "ch1",
+      lorebook_id: "world",
+      entry_id: "e1",
+      scope: "global",
+      kind: "edit",
+      origin: "chat_review",
+      conversation_id: "c1",
+      branch_id: "b1",
+      anchor_message_id: "a2",
+      job_id: "job-9",
+      reverts_change_id: "",
+      before,
+      after: { ...before, content: "A tavern run by Mara." },
+      promoted_at: null,
+      created_at: 1_700_000_000_000,
+    });
+    const sheet = await open(store);
+    fireEvent.click(await sheet.findByText("Harbour world"));
+    fireEvent.click(await sheet.findByRole("button", { name: "History" }));
+    expect(await sheet.findByText("Changed")).toBeTruthy();
+    expect(sheet.getByText(/Update from chat \(from a chat\)/)).toBeTruthy();
+    fireEvent.click(sheet.getByRole("button", { name: "Revert to previous" }));
+    expect(await sheet.findByText(/has changed again since/)).toBeTruthy();
+    fireEvent.click(sheet.getByRole("button", { name: "Revert anyway" }));
+    await waitFor(() => expect(store.reverts).toHaveLength(2));
+    expect(store.reverts[0]).toMatchObject({ change_id: "ch1", expected_revision: 3, force: false });
+    expect(store.reverts[1]).toMatchObject({ change_id: "ch1", force: true });
   });
 });
 

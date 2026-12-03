@@ -5,6 +5,7 @@
   "live": "{{live}} of {{total}} live",
   "triggerPreview": "Trigger preview",
   "settings": "Lorebook settings",
+  "history": "Change history",
   "export": "Export",
   "more": "More",
   "newEntry": "New entry",

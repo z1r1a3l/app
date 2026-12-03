@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { diffArrays } from "diff";
 import { cn } from "@lettuceai/crisp";
-import { tokens } from "./data";
+import { tokens } from "./tokens";
 
 export function WordDiff({ before, after, className }: { before: string; after: string; className?: string }) {
   const parts = useMemo(

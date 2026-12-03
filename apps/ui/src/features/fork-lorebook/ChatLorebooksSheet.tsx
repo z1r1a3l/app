@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, BookOpen, ExternalLink, FilePlus2, ListChecks, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, FilePlus2, History, ListChecks, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -31,11 +31,13 @@ import {
   chatMemoryQuery,
   DraftJobError,
   fillTemplate,
+  newestSource,
   proposalOf,
   runEntryDraft,
   type Proposal,
 } from "./data";
 import { DraftForm, type DraftPlan, type FormMode } from "./DraftForm";
+import { LorebookHistory } from "@/features/fork-lorebook-history";
 import { ProposalReview, type Failed, type Unchanged } from "./ProposalReview";
 
 type Screen =
@@ -44,7 +46,8 @@ type Screen =
   | { kind: "form"; mode: FormMode; bookId: string | null; entryIds: string[] }
   | { kind: "running"; done: number; total: number; current: string | null }
   | { kind: "none"; reason: string | null; plan: DraftPlan }
-  | { kind: "proposals"; bookId: string; proposals: Proposal[]; unchanged: Unchanged[]; failed: Failed[] };
+  | { kind: "proposals"; bookId: string; proposals: Proposal[]; unchanged: Unchanged[]; failed: Failed[]; anchor: string | null }
+  | { kind: "history"; bookId: string };
 
 interface Editing {
   book: LorebookView_Serialize;
@@ -154,7 +157,7 @@ export function ChatLorebooksSheet({
           );
           if (outcome.kind === "none") unchanged.push({ entry, reason: outcome.reason });
           else {
-            const proposal = proposalOf(entry, outcome.draft);
+            const proposal = proposalOf(entry, outcome.draft, outcome.jobId);
             if (changes(proposal)) proposals.push(proposal);
             else unchanged.push({ entry, reason: null });
           }
@@ -164,7 +167,7 @@ export function ChatLorebooksSheet({
         }
       }
       setSelected(new Set(proposals.map((proposal) => proposal.entry.id)));
-      setScreen({ kind: "proposals", bookId: plan.bookId, proposals, unchanged, failed });
+      setScreen({ kind: "proposals", bookId: plan.bookId, proposals, unchanged, failed, anchor: newestSource(messages, plan.messageIds) });
     } catch (error) {
       fail(error);
       setScreen({ kind: "form", mode: plan.mode, bookId: plan.bookId, entryIds: plan.entryIds });
@@ -180,7 +183,7 @@ export function ChatLorebooksSheet({
     setApplying(true);
     try {
       const current = await freshBook(screen.bookId);
-      const view = await api.call("lorebookEntriesMutate", applyRequest(current, accepted));
+      const view = await api.call("forkLorebookApply", applyRequest(current, accepted, conversationId, screen.anchor));
       client.setQueryData(lorebookBookKey(screen.bookId), view);
       await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
       toast.success(t("review.applied", { count: accepted.length }));
@@ -286,6 +289,14 @@ export function ChatLorebooksSheet({
           <Button
             variant="ghost"
             size="sm"
+            leading={<History size={icon.sm} />}
+            onClick={() => setScreen({ kind: "history", bookId: screen.bookId })}
+          >
+            {t("history.open")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             leading={<ExternalLink size={icon.sm} />}
             onClick={() => {
               onClose();
@@ -313,6 +324,9 @@ export function ChatLorebooksSheet({
         )}
       </div>
     );
+  } else if (screen.kind === "history") {
+    title = t("history.title");
+    body = <LorebookHistory lorebookId={screen.bookId} />;
   } else if (screen.kind === "form") {
     title = t(`form.title.${screen.mode}`);
     body = (

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, Button, Checkbox, Collapsible } from "@lettuceai/crisp";
 import type { LorebookEntryView } from "@/api/generated/bindings";
 import type { Proposal } from "./data";
-import { WordDiff } from "./WordDiff";
+import { WordDiff } from "@/features/fork-lorebook-history";
 
 export interface Unchanged {
   entry: LorebookEntryView;

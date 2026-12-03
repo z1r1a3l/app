@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { BookOpen, Download, MoreHorizontal, Plus, Radar, Search } from "lucide-react";
+import { BookOpen, Download, History, MoreHorizontal, Plus, Radar, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -37,6 +37,8 @@ import { EntryRow } from "./EntryRow";
 import { LorebookEntrySheet } from "./LorebookEntrySheet";
 import { LorebookExportSheet } from "./LorebookExportSheet";
 import { LorebookSettingsSheet } from "./LorebookSettingsSheet";
+// fork: lorebook change history with revert.
+import { LorebookHistorySheet } from "@/features/fork-lorebook-history";
 import { inputOf, useBookWrites } from "./use-book-writes";
 
 function LoadingRows() {
@@ -79,6 +81,7 @@ export function LorebookEditorPage() {
   const [settings, setSettings] = useState({ open: false, session: 0 });
   const [coverLibraryOpen, setCoverLibraryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [dragOrder, setDragOrder] = useState<LorebookEntryView[] | null>(null);
   const dragRef = useRef<LorebookEntryView[] | null>(null);
   const pointerDown = useRef(false);
@@ -382,6 +385,9 @@ export function LorebookEditorPage() {
               >
                 <Radar size={icon.lg} />
               </IconButton>
+              <IconButton label={t("history")} onClick={() => setHistoryOpen(true)}>
+                <History size={icon.lg} />
+              </IconButton>
               <IconButton
                 label={t("settings")}
                 onClick={() =>
@@ -462,6 +468,16 @@ export function LorebookEditorPage() {
           beforeWrite={writes.drain}
           ownRevision={writes.ownRevision}
           onSaved={(view) => writes.noteRevision(view.lorebook.revision)}
+        />
+      )}
+      {loaded && (
+        <LorebookHistorySheet
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          lorebookId={lorebookId}
+          phone={phone}
+          beforeWrite={writes.drain}
+          onReverted={(view) => writes.noteRevision(view.lorebook.revision)}
         />
       )}
       <LorebookExportSheet

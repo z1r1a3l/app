@@ -115,5 +115,37 @@
     "applied_other": "{{count}} entries updated",
     "legend": "Green: added. Red, struck out: removed.",
     "fullText": "Show the new text in full"
+  },
+  "history": {
+    "open": "History",
+    "title": "Change history",
+    "intro": "Every change to this lorebook's entries, newest first. Reverting is itself a change and can be undone.",
+    "empty": "No changes yet",
+    "emptyHint": "Edits, additions and deletions of entries will show up here.",
+    "kind": {
+      "add": "Added",
+      "edit": "Changed",
+      "delete": "Deleted",
+      "reset": "Reset"
+    },
+    "origin": {
+      "library": "Lorebook editor",
+      "chat_review": "Update from chat",
+      "chat_editor": "Edited in chat",
+      "revert": "Revert",
+      "promote": "Moved to lorebook"
+    },
+    "fromChat": " (from a chat)",
+    "titleChange": "Title: {{before}} → {{after}}",
+    "settingsOnly": "Only settings changed (switches, priority or matching).",
+    "revert": {
+      "add": "Remove this entry again",
+      "edit": "Revert to previous",
+      "delete": "Restore entry",
+      "reset": "Revert"
+    },
+    "changedSince": "The entry has changed again since. Reverting will overwrite those later changes too.",
+    "revertAnyway": "Revert anyway",
+    "reverted": "Change reverted"
   }
 }
