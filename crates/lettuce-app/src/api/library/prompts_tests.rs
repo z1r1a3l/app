@@ -204,12 +204,16 @@ fn turn_prompts(
 #[tokio::test]
 async fn writes_require_the_kinds_placeholders_and_replay_by_key() {
     let harness = harness(Reply::Text("ok"));
+    // Task prompts keep the hard rule: their placeholders carry the job's input.
     let refused = prompt_create(
         &harness.context,
         dto::PromptCreateRequest {
             source_prompt_id: None,
             client_operation_id: "short".into(),
-            prompt: input("Short", "{{char.name}} only"),
+            prompt: dto::PromptInput {
+                kind: dto::PromptKind::LorebookGeneratorCoherence,
+                ..input("Short", "nothing to fill")
+            },
         },
     )
     .await
@@ -218,8 +222,27 @@ async fn writes_require_the_kinds_placeholders_and_replay_by_key() {
     let Some(ApiErrorDetails::PromptMissingPlaceholders { placeholders }) = refused.details else {
         panic!("no placeholder details: {refused:?}");
     };
+    assert_eq!(placeholders, vec!["{{drafted_entries}}"]);
+    // fork: chat prompts only warn. A preset without the service blocks saves
+    // and updates; validation still lists what is absent.
+    let sparse = prompt_create(
+        &harness.context,
+        dto::PromptCreateRequest {
+            source_prompt_id: None,
+            client_operation_id: "sparse".into(),
+            prompt: input("Sparse", "{{char.name}} only"),
+        },
+    )
+    .await
+    .expect("a chat prompt may omit service placeholders");
+    let reported = prompt_validate(
+        &harness.context,
+        dto::PromptValidateRequest { prompt: input("Sparse", "{{char.name}} only") },
+    )
+    .await
+    .expect("validate");
     assert_eq!(
-        placeholders,
+        reported.missing_placeholders,
         vec![
             "{{scene}}",
             "{{scene_direction}}",
@@ -230,6 +253,19 @@ async fn writes_require_the_kinds_placeholders_and_replay_by_key() {
             "{{key_memories}}"
         ]
     );
+    let mut edited = input("Sparse edited", "still {{char.name}} only");
+    edited.entries[0].entry_id = Some(sparse.entries[0].id.clone());
+    prompt_update(
+        &harness.context,
+        dto::PromptUpdateRequest {
+            client_operation_id: "sparse-update".into(),
+            prompt_id: sparse.prompt.id.clone(),
+            expected_revision: sparse.prompt.revision,
+            prompt: edited,
+        },
+    )
+    .await
+    .expect("a chat prompt may be edited without service placeholders");
     let validation = prompt_validate(
         &harness.context,
         dto::PromptValidateRequest {
@@ -296,16 +332,16 @@ async fn writes_require_the_kinds_placeholders_and_replay_by_key() {
     .await
     .expect_err("stale");
     assert_eq!(stale.code, ApiErrorCode::Conflict);
-    let disabled = prompt_update(
+    let disabled = prompt_create(
         &harness.context,
-        dto::PromptUpdateRequest {
-            client_operation_id: "PromptUpdateRequest-163".into(),
-            prompt_id: created.prompt.id.clone(),
-            expected_revision: updated.prompt.revision,
+        dto::PromptCreateRequest {
+            source_prompt_id: None,
+            client_operation_id: "disabled".into(),
             prompt: dto::PromptInput {
+                kind: dto::PromptKind::LorebookGeneratorCoherence,
                 entries: vec![dto::PromptEntryInput {
                     enabled: false,
-                    ..entry(DIRECT_PLACEHOLDERS)
+                    ..entry("{{drafted_entries}}")
                 }],
                 ..input("Disabled", "")
             },

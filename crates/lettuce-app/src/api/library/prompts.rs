@@ -501,7 +501,26 @@ fn missing(input: &Input) -> Vec<String> {
         .collect()
 }
 
+/// fork: chat-style prompts treat their service placeholders (world
+/// information, persona name, memories, ...) as a hint. A preset may omit any
+/// of them; `prompt_validate` still reports them so the UI can warn, but saving
+/// is never refused. Task prompts keep the hard rule because their placeholders
+/// carry the job's input. Mirrors `features/settings/prompts/fork-soft-placeholders.ts`.
+const fn prompt_placeholders_are_soft(purpose: PromptPurpose) -> bool {
+    matches!(
+        purpose,
+        PromptPurpose::DirectChat
+            | PromptPurpose::CompanionChat
+            | PromptPurpose::GroupChatRoleplay
+            | PromptPurpose::ReplyHelperRoleplay
+            | PromptPurpose::ReplyHelperConversational
+    )
+}
+
 fn require_placeholders(input: &Input) -> Result<(), ApiError> {
+    if prompt_placeholders_are_soft(input.metadata.purpose) {
+        return Ok(());
+    }
     let missing = missing(input);
     if missing.is_empty() {
         Ok(())

@@ -332,6 +332,7 @@
   "{{name}} (copy)": "{{name}} (copy)",
   "{{name}} included": "{{name}} included",
   "{{name}} is now the default": "{{name}} is now the default",
+  "{{purpose}} prompts usually have these, but you can save without them:": "{{purpose}} prompts usually have these, but you can save without them:",
   "{{purpose}} prompts need these in an included entry:": "{{purpose}} prompts need these in an included entry:",
   "{{purpose}}. Built-in prompts keep their purpose.": "{{purpose}}. Built-in prompts keep their purpose.",
   "{{role}} · {{placement}}": "{{role}} · {{placement}}",

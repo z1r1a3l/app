@@ -15,6 +15,7 @@ import { CAN_BE_DEFAULT, KIND_GROUPS, KIND_LABEL, POSITION, ROLE_LABEL, SLOT_LAB
 import { contradictions, describeRules } from "./rules";
 import { BuiltInUpdateSheet } from "./BuiltInUpdateSheet";
 import { PromptEntrySheet } from "./PromptEntrySheet";
+import { placeholdersBlockSave } from "./fork-soft-placeholders";
 import { PromptPreview } from "./PromptPreview";
 import type { Entry, Prompt } from "./types";
 
@@ -82,19 +83,20 @@ function PromptEditorForm({ initial, stored, summary, onBack, onDuplicate, onDel
   const settled = usePromptDraft(input);
   const validation = useQuery({ queryKey: [...queryKeys.prompts.all, "validation", settled], queryFn: () => api.call("promptValidate", { prompt: settled }), enabled: !!settled.name && settled.entries.some((entry) => entry.content.trim() || entry.image_slot), retry: false });
   const missing = validation.data?.missing_placeholders ?? [];
+  const hardMissing = placeholdersBlockSave(draft.kind) ? missing : [];
   const failure = action.error ?? saveFailure ?? actionError;
   const missingFromFailure = isApiFailure(failure) && failure.details?.type === "prompt_missing_placeholders" ? failure.details.placeholders : [];
   const broken = draft.entries.filter((entry) => contradictions(entry.rules));
   const chars = draft.entries.reduce((count, entry) => count + entry.content.length, 0);
-  const canSave = !!draft.name.trim() && draft.entries.every((entry) => entry.name.trim()) && draft.entries.some((entry) => entry.content.trim() || entry.imageSlot) && missing.length === 0 && broken.length === 0 && registry.data !== undefined && !registry.isError && validation.data !== undefined && !validation.isError && settled === input;
-  const blocker = !draft.name.trim() ? t("Give it a name") : draft.entries.some((entry) => !entry.name.trim()) ? t("Name every entry") : missing.length ? t("Add the missing placeholders") : broken.length ? t("Fix the rules that can't both be true") : input !== settled || validation.isFetching ? t("Checking prompt") : !canSave ? t("Write at least one entry") : null;
+  const canSave = !!draft.name.trim() && draft.entries.every((entry) => entry.name.trim()) && draft.entries.some((entry) => entry.content.trim() || entry.imageSlot) && hardMissing.length === 0 && broken.length === 0 && registry.data !== undefined && !registry.isError && validation.data !== undefined && !validation.isError && settled === input;
+  const blocker = !draft.name.trim() ? t("Give it a name") : draft.entries.some((entry) => !entry.name.trim()) ? t("Name every entry") : hardMissing.length ? t("Add the missing placeholders") : broken.length ? t("Fix the rules that can't both be true") : input !== settled || validation.isFetching ? t("Checking prompt") : !canSave ? t("Write at least one entry") : null;
   const save = () => {
     if (!canSave || action.isPending) return;
     setSaveFailure(null);
     const signature = JSON.stringify({ id: draft.id, revision: saved.revision, source: draft.sourceId, input });
     action.mutate(async () => {
       const checked = await api.call("promptValidate", { prompt: input });
-      if (checked.missing_placeholders.length) throw new ApiFailure("invalid_input", "required prompt placeholders missing", { type: "prompt_missing_placeholders", placeholders: checked.missing_placeholders });
+      if (placeholdersBlockSave(draft.kind) && checked.missing_placeholders.length) throw new ApiFailure("invalid_input", "required prompt placeholders missing", { type: "prompt_missing_placeholders", placeholders: checked.missing_placeholders });
       const result = isNew ? await api.call("promptCreate", { client_operation_id: action.operation(signature), source_prompt_id: draft.sourceId, prompt: input }) : await api.call("promptUpdate", { client_operation_id: action.operation(signature), prompt_id: saved.id, expected_revision: saved.revision!, prompt: input });
       const next = fromView(result);
       client.setQueryData([...queryKeys.prompts.all, "detail", result.prompt.id], result);
@@ -135,7 +137,7 @@ function PromptEditorForm({ initial, stored, summary, onBack, onDuplicate, onDel
     {registry.isError && <FailureState error={registry.error} onRetry={() => void registry.refetch()} />}
     {validation.isError && <FailureState error={validation.error} onRetry={() => void validation.refetch()} />}
     {missingFromFailure.length > 0 && <Alert tone="danger" title={t("Add the missing placeholders")} description={<span className="wrap-anywhere">{missingFromFailure.join(", ")}</span>} />}
-    {missing.length > 0 && <Alert tone="danger" title={t("Missing placeholders count", { count: missing.length })} description={<span>{t("{{purpose}} prompts need these in an included entry:", { purpose: t(KIND_LABEL[draft.kind]) })} <span className="wrap-anywhere font-mono">{missing.join(", ")}</span></span>} />}
+    {missing.length > 0 && <Alert tone={hardMissing.length ? "danger" : "warning"} title={t("Missing placeholders count", { count: missing.length })} description={<span>{t(hardMissing.length ? "{{purpose}} prompts need these in an included entry:" : "{{purpose}} prompts usually have these, but you can save without them:", { purpose: t(KIND_LABEL[draft.kind]) })} <span className="wrap-anywhere font-mono">{missing.join(", ")}</span></span>} />}
     {broken.length > 0 && <Alert tone="danger" title={t("Some rules can't both be true")} description={broken.map((entry) => entry.name || t("Untitled entry")).join(", ")} />}
     {(action.isError || !!saveFailure || !!actionError) && <FailureState error={action.error ?? saveFailure ?? actionError} size="sm" />}
   </div>;

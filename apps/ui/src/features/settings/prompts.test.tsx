@@ -84,6 +84,30 @@ describe("system prompt management", () => {
     expect(request.prompt.entries.map((entry) => entry.entry_id)).toEqual(["e2", "e1"]);
     expect(request.prompt.entries[1]).toMatchObject({ content: "Changed {{character}}", condition, conditional_min_messages: 8, interval_turns: 4 });
   });
+  it("saves a chat preset that lacks service placeholders and only warns about them", async () => {
+    const update = vi.fn(() => ok(document({ revision: 8 })));
+    const missing = ["{{scene}}", "{{persona.name}}", "{{key_memories}}"];
+    await openPage({ promptUpdate: update, promptValidate: () => ok({ missing_placeholders: missing }) }, "/settings/prompts?prompt=p1");
+    fireEvent.click(await screen.findByRole("button", { name: /Direction/ }));
+    fireEvent.change(sheet().getByLabelText("Content"), { target: { value: "Changed {{character}}" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/but you can save without them/)).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save" });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  });
+  it("still blocks a task prompt that lacks the placeholder carrying its input", async () => {
+    const update = vi.fn(() => ok(document({ revision: 8, kind: "lorebook_generator_coherence" })));
+    await openPage({ promptsList: () => ok({ items: [document({ kind: "lorebook_generator_coherence" }).prompt], next_cursor: null }), promptGet: () => ok(document({ kind: "lorebook_generator_coherence" })), promptUpdate: update, promptValidate: () => ok({ missing_placeholders: ["{{drafted_entries}}"] }) }, "/settings/prompts?prompt=p1");
+    fireEvent.click(await screen.findByRole("button", { name: /Direction/ }));
+    fireEvent.change(sheet().getByLabelText("Content"), { target: { value: "Changed {{character}}" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/need these in an included entry/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
   it("keeps the mobile entry draft and selection when returning from full screen", async () => {
     const update = vi.fn(() => ok(document({ revision: 8 })));
     const { history } = await openPage({

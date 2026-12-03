@@ -332,6 +332,7 @@
   "{{name}} (copy)": "{{name}} (копия)",
   "{{name}} included": "{{name}} включён",
   "{{name}} is now the default": "{{name}} теперь по умолчанию",
+  "{{purpose}} prompts usually have these, but you can save without them:": "Промпты «{{purpose}}» обычно содержат эти элементы, но сохранить можно и без них:",
   "{{purpose}} prompts need these in an included entry:": "Промптам «{{purpose}}» нужны эти элементы во включённой записи:",
   "{{purpose}}. Built-in prompts keep their purpose.": "{{purpose}}. Встроенные промпты сохраняют своё назначение.",
   "{{role}} · {{placement}}": "{{role}} · {{placement}}",
