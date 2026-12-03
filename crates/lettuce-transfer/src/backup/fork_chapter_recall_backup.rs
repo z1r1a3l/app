@@ -10,6 +10,8 @@ use crate::BackupSqlRow;
 pub struct ForkChapterRecallBackup {
     #[serde(default)]
     pub config: Vec<BackupSqlRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always_recall: Vec<BackupSqlRow>,
 }
 
 impl ForkChapterRecallBackup {
@@ -17,6 +19,6 @@ impl ForkChapterRecallBackup {
     /// without this setting stays readable by upstream builds.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.config.is_empty()
+        self.config.is_empty() && self.always_recall.is_empty()
     }
 }

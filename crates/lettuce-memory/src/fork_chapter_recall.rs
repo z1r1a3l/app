@@ -48,6 +48,8 @@ pub struct FoldedChapter {
     pub token_count: u32,
     pub window_start: u64,
     pub window_end: u64,
+    /// Pinned in Сводка; injected even when the scene does not mention it.
+    pub always_recall: bool,
 }
 
 /// Process-wide lookup of recall settings and folded chapters.
@@ -240,27 +242,79 @@ fn trim_to_tokens(text: &str, max: u32) -> String {
     out
 }
 
-/// Pick up to `limit` matching chapters that fit the hard token cap.
+
+fn fill_budget(
+    picked: &mut Vec<FoldedChapter>,
+    remaining: &mut u32,
+    chapters: Vec<&FoldedChapter>,
+) {
+    for chapter in chapters {
+        if *remaining == 0 {
+            break;
+        }
+        let tokens = chapter_tokens(chapter);
+        if tokens <= *remaining {
+            *remaining = remaining.saturating_sub(tokens);
+            picked.push(chapter.clone());
+            continue;
+        }
+        if picked.is_empty() {
+            let text = trim_to_tokens(&chapter.text, *remaining);
+            if !text.is_empty() {
+                let tokens = est_tokens(&text);
+                *remaining = remaining.saturating_sub(tokens);
+                picked.push(FoldedChapter {
+                    text,
+                    token_count: tokens,
+                    window_start: chapter.window_start,
+                    window_end: chapter.window_end,
+                    always_recall: chapter.always_recall,
+                });
+            }
+        }
+    }
+}
+
+/// Pick pinned chapters first, then up to `limit` unmarked matching chapters.
+/// `limit == 0` means no auto-recall; pinned chapters are still included.
 #[must_use]
 pub fn select_chapters(chapters: &[FoldedChapter], recent: &str, limit: u32) -> Vec<FoldedChapter> {
-    let limit = limit.clamp(MIN_LIMIT, MAX_LIMIT) as usize;
+    let auto_limit = if limit == 0 {
+        0
+    } else {
+        limit.clamp(MIN_LIMIT, MAX_LIMIT) as usize
+    };
+    let mut remaining = TOKEN_BUDGET.saturating_sub(HEADER_TOKENS);
+    let mut picked = Vec::new();
+    let mut pinned: Vec<&FoldedChapter> = chapters
+        .iter()
+        .filter(|chapter| chapter.always_recall && !chapter.text.trim().is_empty())
+        .collect();
+    pinned.sort_by_key(|chapter| (chapter.window_start, chapter.window_end));
+    fill_budget(&mut picked, &mut remaining, pinned);
+
+    if auto_limit == 0 {
+        return picked;
+    }
     let keys = keywords(recent);
     if keys.is_empty() {
-        return Vec::new();
+        return picked;
     }
     let mut ranked: Vec<&FoldedChapter> = chapters
         .iter()
-        .filter(|chapter| !chapter.text.trim().is_empty() && score(&chapter.text, &keys) > 0)
+        .filter(|chapter| {
+            !chapter.always_recall
+                && !chapter.text.trim().is_empty()
+                && score(&chapter.text, &keys) > 0
+        })
         .collect();
     ranked.sort_by(|left, right| {
         score(&right.text, &keys)
             .cmp(&score(&left.text, &keys))
             .then(right.window_end.cmp(&left.window_end))
     });
-    ranked.truncate(limit);
+    ranked.truncate(auto_limit);
 
-    let mut remaining = TOKEN_BUDGET.saturating_sub(HEADER_TOKENS);
-    let mut picked = Vec::new();
     for chapter in ranked {
         if remaining == 0 {
             break;
@@ -281,6 +335,7 @@ pub fn select_chapters(chapters: &[FoldedChapter], recent: &str, limit: u32) -> 
                     token_count: tokens,
                     window_start: chapter.window_start,
                     window_end: chapter.window_end,
+                    always_recall: chapter.always_recall,
                 });
             }
         }
@@ -330,11 +385,10 @@ pub fn append_recalled_chapters(
         return summary;
     };
     let config = source.config().clamp();
-    if !config.enabled {
-        return summary;
-    }
     let chapters = source.folded_chapters(space_id, conversation_id, branch_id);
-    let picked = select_chapters(&chapters, recent, config.limit);
+    // Always-recall pins are included even when auto-recall is off.
+    let auto_limit = if config.enabled { config.limit } else { 0 };
+    let picked = select_chapters(&chapters, recent, auto_limit);
     append_block(summary, render_block(&picked))
 }
 
@@ -348,6 +402,7 @@ mod tests {
             token_count: tokens,
             window_start: 0,
             window_end,
+            always_recall: false,
         }
     }
 
@@ -363,6 +418,41 @@ mod tests {
                 .any(|k| matches!(k.as_str(), "after" | "the" | "and" | "еще" | "ещё")),
             "{keys:?}"
         );
+    }
+
+    fn pinned(text: &str, tokens: u32, window_end: u64) -> FoldedChapter {
+        let mut chapter = chapter(text, tokens, window_end);
+        chapter.always_recall = true;
+        chapter
+    }
+
+    #[test]
+    fn pinned_chapters_are_selected_without_keywords_and_do_not_consume_the_auto_limit() {
+        let chapters = [
+            pinned("The forgotten siege of the pass.", 10, 4),
+            chapter("Кассиан waits in the tavern after the storm.", 12, 20),
+            chapter("The quiet garden near the river.", 10, 5),
+        ];
+        let picked = select_chapters(&chapters, "a the an", 2);
+        assert_eq!(picked.len(), 1);
+        assert!(picked[0].always_recall);
+        assert!(picked[0].text.contains("siege"), "{picked:?}");
+
+        let both = select_chapters(&chapters, "Кассиан in the tavern during the storm", 1);
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both[0].always_recall);
+        assert!(both[1].text.contains("Кассиан"), "{both:?}");
+    }
+
+    #[test]
+    fn auto_limit_zero_returns_only_pins() {
+        let chapters = [
+            pinned("The forgotten siege of the pass.", 10, 4),
+            chapter("Кассиан waits in the tavern after the storm.", 12, 20),
+        ];
+        let picked = select_chapters(&chapters, "Кассиан tavern storm", 0);
+        assert_eq!(picked.len(), 1);
+        assert!(picked[0].always_recall);
     }
 
     #[test]

@@ -12,7 +12,7 @@ pub use fork_helper::{
     helper_state_set, helper_status,
 };
 pub(crate) mod fork_chapter_recall;
-pub use fork_chapter_recall::{chapter_recall_config_get, chapter_recall_config_set};
+pub use fork_chapter_recall::{chapter_always_recall_list, chapter_always_recall_set, chapter_recall_config_get, chapter_recall_config_set};
 pub(crate) mod fork_chat_regex;
 pub use fork_chat_regex::{chat_regex_settings_get, chat_regex_settings_set};
 pub(crate) mod fork_macros;

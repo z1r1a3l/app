@@ -68,8 +68,10 @@ impl Database {
     ) -> Result<Vec<FoldedChapter>, DatabaseError> {
         let parent_undone = UNDONE.replace("run.", "parent_run.");
         let sql = format!(
-            "SELECT u.text, u.token_count, u.window_start, u.window_end
+            "SELECT u.text, u.token_count, u.window_start, u.window_end,
+                     CASE WHEN pin.unit_id IS NULL THEN 0 ELSE 1 END
                FROM memory_summary_units u
+               LEFT JOIN fork_chapter_always_recall pin ON pin.unit_id = u.id
                JOIN dynamic_memory_runs run ON run.id = u.created_by_run_id
               WHERE u.space_id = ?1
                 AND u.conversation_id = ?2
@@ -106,6 +108,7 @@ impl Database {
             let token_count: i64 = row.get(1)?;
             let window_start: i64 = row.get(2)?;
             let window_end: i64 = row.get(3)?;
+            let always_recall: i64 = row.get(4)?;
             if text.trim().is_empty() {
                 continue;
             }
@@ -114,6 +117,7 @@ impl Database {
                 token_count: u32::try_from(token_count).unwrap_or(0),
                 window_start: u64::try_from(window_start).unwrap_or(0),
                 window_end: u64::try_from(window_end).unwrap_or(0),
+                always_recall: always_recall == 1,
             });
         }
         Ok(chapters)
@@ -160,6 +164,7 @@ pub(crate) fn read_backup_in(
             CONFIG_COLUMNS,
             None,
         )?,
+        always_recall: crate::fork_chapter_always_recall::read_pins_in(transaction)?,
     })
 }
 
@@ -173,7 +178,8 @@ pub(crate) fn insert_restored_in(
         "fork_chapter_recall_config",
         CONFIG_COLUMNS,
         &backup.config,
-    )
+    )?;
+    crate::fork_chapter_always_recall::insert_pins_in(transaction, &backup.always_recall)
 }
 
 pub(crate) const SYNC_KIND: &str = "fork_chapter_recall_config";

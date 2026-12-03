@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { ChevronLeft, Layers } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Badge, Button, cn, confirm, EmptyState, icon, IconButton, ListGroup, Meter, Sheet, Spinner, Text, Textarea } from "@lettuceai/crisp";
+import { Badge, Button, cn, confirm, EmptyState, icon, IconButton, ListGroup, ListRow, Meter, Sheet, Spinner, Switch, Text, Textarea } from "@lettuceai/crisp";
+import { useApi } from "@/api/use-api";
 import type { MemorySummaryPartsView, MemorySummaryPartView } from "@/api/generated/bindings";
 import { queryKeys } from "@/api/query-keys";
 import { budgetTokens, joinSummaryParts, nextCompress, nextMerge, partTier, summarizedUpTo, type PartTier } from "./summary-parts";
@@ -33,6 +34,28 @@ function usePartLabels() {
   return { title, span, sources };
 }
 
+
+const alwaysRecallKey = (conversationId: string) => ["fork-always-recall", conversationId] as const;
+
+function useAlwaysRecall(conversationId: string | undefined) {
+  const api = useApi();
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: conversationId ? alwaysRecallKey(conversationId) : ["fork-always-recall", "none"],
+    queryFn: () => api.call("chapterAlwaysRecallList", { conversation_id: conversationId! }),
+    enabled: Boolean(conversationId),
+  });
+  const write = useMutation({
+    mutationFn: (request: { part_id: string; always_recall: boolean }) =>
+      api.call("chapterAlwaysRecallSet", { conversation_id: conversationId!, ...request }),
+    onSuccess: (view) => {
+      if (conversationId) client.setQueryData(alwaysRecallKey(conversationId), view);
+    },
+  });
+  const ids = new Set(query.data?.unit_ids ?? []);
+  return { ids, set: (part_id: string, always_recall: boolean) => write.mutate({ part_id, always_recall }), busy: write.isPending };
+}
+
 export interface SummaryPartsPanelProps {
   view: MemorySummaryPartsView;
   conversationId: string | undefined;
@@ -45,6 +68,7 @@ export interface SummaryPartsPanelProps {
 export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear, onWriteText }: SummaryPartsPanelProps) {
   const { t } = useTranslation("conversations");
   const labels = usePartLabels();
+  const alwaysRecall = useAlwaysRecall(conversationId);
   const [selected, setSelected] = useState<number | null>(null);
   const { parts } = view;
   const used = budgetTokens(parts);
@@ -98,7 +122,7 @@ export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear,
       </div>
       <ListGroup label={t("memory.summary.parts.list")}>
         {parts.map((part, index) => (
-          <PartRow key={part.id ?? `pending:${index}`} part={part} mergesNext={merging.has(index)} compressesNext={compressing === index} onOpen={() => setSelected(index)} />
+          <PartRow key={part.id ?? `pending:${index}`} part={part} mergesNext={merging.has(index)} compressesNext={compressing === index} alwaysRecall={Boolean(part.id && alwaysRecall.ids.has(part.id))} onOpen={() => setSelected(index)} />
         ))}
       </ListGroup>
       {current && selected !== null && (
@@ -107,6 +131,8 @@ export function SummaryPartsPanel({ view, conversationId, busy, onSave, onClear,
           part={current}
           conversationId={conversationId}
           busy={busy}
+          alwaysRecall={Boolean(current.id && alwaysRecall.ids.has(current.id))}
+          onAlwaysRecall={current.id ? (on) => alwaysRecall.set(current.id!, on) : undefined}
           title={labels.title(current)}
           onClose={() => setSelected(null)}
           onSave={(text) => save(replace(selected, text))}
@@ -159,7 +185,7 @@ function Coverage({ view, onPick }: { view: MemorySummaryPartsView; onPick: (ind
   );
 }
 
-function PartRow({ part, mergesNext = false, compressesNext = false, onOpen }: { part: MemorySummaryPartView; mergesNext?: boolean; compressesNext?: boolean; onOpen: () => void }) {
+function PartRow({ part, mergesNext = false, compressesNext = false, alwaysRecall = false, onOpen }: { part: MemorySummaryPartView; mergesNext?: boolean; compressesNext?: boolean; alwaysRecall?: boolean; onOpen: () => void }) {
   const { t } = useTranslation("conversations");
   const labels = usePartLabels();
   const span = labels.span(part);
@@ -173,6 +199,7 @@ function PartRow({ part, mergesNext = false, compressesNext = false, onOpen }: {
         {part.pending && <Badge tone="info">{t("memory.summary.parts.pending")}</Badge>}
         {mergesNext && <Badge>{t("memory.summary.parts.mergesNext")}</Badge>}
         {compressesNext && !mergesNext && <Badge>{t("memory.summary.parts.compressesNext")}</Badge>}
+        {alwaysRecall && <Badge>{t("memory.summary.parts.alwaysRecallBadge")}</Badge>}
         <span className="flex-1" />
         {part.token_count !== null && <span className="text-fg-3">{t("memory.tokens", { count: part.token_count })}</span>}
       </div>
@@ -186,12 +213,14 @@ interface PartDrawerProps {
   conversationId: string | undefined;
   busy: boolean;
   title: string;
+  alwaysRecall?: boolean;
+  onAlwaysRecall?: (on: boolean) => void;
   onClose: () => void;
   onSave: (text: string) => void;
   onDelete: () => void;
 }
 
-function PartDrawer({ part, conversationId, busy, title, onClose, onSave, onDelete }: PartDrawerProps) {
+function PartDrawer({ part, conversationId, busy, title, alwaysRecall = false, onAlwaysRecall, onClose, onSave, onDelete }: PartDrawerProps) {
   const { t } = useTranslation("conversations");
   const labels = usePartLabels();
   const [trail, setTrail] = useState<readonly MemorySummaryPartView[]>([]);
@@ -267,6 +296,13 @@ function PartDrawer({ part, conversationId, busy, title, onClose, onSave, onDele
         )}
         {original && <Text variant="hint">{t("memory.summary.parts.sources.readOnly")}</Text>}
         {shown.kind === "seed" && <Text variant="hint">{t("memory.summary.parts.seedNote")}</Text>}
+        {shown.kind === "chapter" && shown.id && onAlwaysRecall && !original && !editing && (
+          <ListRow
+            title={t("memory.summary.parts.alwaysRecall")}
+            description={t("memory.summary.parts.alwaysRecallHint")}
+            trailing={<Switch checked={alwaysRecall} onChange={onAlwaysRecall} aria-label={t("memory.summary.parts.alwaysRecall")} />}
+          />
+        )}
         {editing && !original ? (
           <Textarea aria-label={title} value={draft} disabled={busy} rows={12} onChange={(event) => setDraft(event.target.value)} />
         ) : (

@@ -59,6 +59,46 @@ pub async fn chapter_recall_config_set(
         .await
 }
 
+pub async fn chapter_always_recall_list(
+    context: &ApiContext,
+    request: dto::ChapterAlwaysRecallListRequest,
+) -> Result<dto::ChapterAlwaysRecallListView, ApiError> {
+    let conversation_id = request.conversation_id;
+    context
+        .blocking(move |context| {
+            context
+                .backend()
+                .database()
+                .fork_chapter_always_recall_list(&conversation_id)
+                .map(|unit_ids| dto::ChapterAlwaysRecallListView { unit_ids })
+                .map_err(storage)
+        })
+        .await
+}
+
+pub async fn chapter_always_recall_set(
+    context: &ApiContext,
+    request: dto::ChapterAlwaysRecallSetRequest,
+) -> Result<dto::ChapterAlwaysRecallListView, ApiError> {
+    if request.part_id.trim().is_empty() {
+        return Err(invalid_field("part_id", "part_id is required"));
+    }
+    let conversation_id = request.conversation_id;
+    let part_id = request.part_id;
+    let always_recall = request.always_recall;
+    context
+        .blocking(move |context| {
+            context
+                .backend()
+                .database()
+                .fork_chapter_always_recall_set(&conversation_id, &part_id, always_recall)
+                .map(|unit_ids| dto::ChapterAlwaysRecallListView { unit_ids })
+                .map_err(storage)
+        })
+        .await
+}
+
+
 #[cfg(test)]
 mod tests {
     use lettuce_memory::chapter_recall_source;
@@ -124,5 +164,41 @@ mod tests {
                 .folded_chapters("missing", "missing", "missing")
                 .is_empty()
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn always_recall_pins_round_trip() {
+        let harness = harness(Reply::Text("ok"));
+        let empty = chapter_always_recall_list(
+            &harness.context,
+            dto::ChapterAlwaysRecallListRequest {
+                conversation_id: "conv-1".into(),
+            },
+        )
+        .await
+        .expect("list");
+        assert!(empty.unit_ids.is_empty());
+        let saved = chapter_always_recall_set(
+            &harness.context,
+            dto::ChapterAlwaysRecallSetRequest {
+                conversation_id: "conv-1".into(),
+                part_id: "unit-a".into(),
+                always_recall: true,
+            },
+        )
+        .await
+        .expect("set");
+        assert_eq!(saved.unit_ids, vec!["unit-a".to_string()]);
+        let cleared = chapter_always_recall_set(
+            &harness.context,
+            dto::ChapterAlwaysRecallSetRequest {
+                conversation_id: "conv-1".into(),
+                part_id: "unit-a".into(),
+                always_recall: false,
+            },
+        )
+        .await
+        .expect("clear");
+        assert!(cleared.unit_ids.is_empty());
     }
 }

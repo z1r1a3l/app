@@ -356,6 +356,12 @@ const MIGRATION_9007: Migration = Migration {
     sql: include_str!("../migrations/9007_fork_chat_regex.sql"),
 };
 
+/// Fork-only migration; see migrations/9008_fork_chapter_always_recall.sql.
+const MIGRATION_9008: Migration = Migration {
+    id: 9008,
+    sql: include_str!("../migrations/9008_fork_chapter_always_recall.sql"),
+};
+
 const MIGRATIONS: &[Migration] = &[
     MIGRATION_1,
     MIGRATION_2,
@@ -413,6 +419,7 @@ const MIGRATIONS: &[Migration] = &[
     MIGRATION_9005,
     MIGRATION_9006,
     MIGRATION_9007,
+    MIGRATION_9008,
 ];
 
 const PROVIDER_CONFIG_FORMAT_VERSION: u32 = 1;
@@ -6635,6 +6642,7 @@ mod fork_memory_turns;
 pub use fork_memory_turns::MemoryTurnRange as ForkMemoryTurnRange;
 
 mod fork_chapter_recall;
+mod fork_chapter_always_recall;
 pub use fork_chapter_recall::DatabaseChapterRecallSource;
 
 mod fork_chat_overrides;
