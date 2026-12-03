@@ -15,7 +15,8 @@ describe("parseTurnInputs", () => {
   });
 
   it("rejects zero, reversed, and non-integer values", () => {
-    expect(parseTurnInputs("0", "10")).toEqual({ error: "invalid" });
+    expect(parseTurnInputs("0", "10")).toEqual({ range: { from: 0, to: 10 } });
+    expect(parseTurnInputs("0", "53")).toEqual({ range: { from: 0, to: 53 } });
     expect(parseTurnInputs("20", "10")).toEqual({ error: "invalid" });
     expect(parseTurnInputs("1.5", "2")).toEqual({ error: "invalid" });
     expect(parseTurnInputs("10", "x")).toEqual({ error: "invalid" });
@@ -31,5 +32,11 @@ describe("range helpers", () => {
     expect(sameRange({ from: 10, to: 20 }, { from: 10, to: 20 })).toBe(true);
     expect(sameRange({ from: 10, to: 20 }, { from: 10, to: 21 })).toBe(false);
     expect(sameRange(null, null)).toBe(true);
+  });
+});
+
+describe("rangeOfLabel for model cycle windows", () => {
+  it("parses a 0-based cycle_label so an edit can save without forcing turns", () => {
+    expect(rangeOfLabel("0-53")).toEqual({ from: 0, to: 53 });
   });
 });

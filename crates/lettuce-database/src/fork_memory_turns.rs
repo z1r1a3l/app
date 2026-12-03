@@ -20,7 +20,8 @@ pub struct MemoryTurnRange {
 impl MemoryTurnRange {
     #[must_use]
     pub fn new(start: u64, end: u64) -> Option<Self> {
-        (start >= 1 && end >= 1 && start <= end).then_some(Self { start, end })
+        // 0 is allowed: model cycle windows are 0-based message indices.
+        (start <= end).then_some(Self { start, end })
     }
 
     #[must_use]

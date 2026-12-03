@@ -38,8 +38,9 @@ export function toContract(range: TurnRange): { start: number; end: number } {
 function parseTurn(value: string): number | null | "invalid" {
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
-  if (!/^[1-9]\d*$/.test(trimmed)) return "invalid";
+  if (!/^\d+$/.test(trimmed)) return "invalid";
   const turn = Number(trimmed);
-  if (!Number.isSafeInteger(turn) || turn < 1) return "invalid";
+  // Model cycle windows are 0-based ("0-53"); requiring 1+ used to block Save on those memories.
+  if (!Number.isSafeInteger(turn) || turn < 0) return "invalid";
   return turn;
 }

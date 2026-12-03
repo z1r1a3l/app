@@ -158,11 +158,36 @@ async fn manual_add_without_turns_has_no_cycle_label() {
 }
 
 #[tokio::test]
+async fn zero_based_cycle_windows_can_be_saved() {
+    let harness = harness(Reply::Text("reply"));
+    let conversation_id = launch(&harness, "turns-zero").await;
+    memory_add(
+        &harness.context,
+        dto::MemoryAddRequest {
+            conversation_id: conversation_id.clone(),
+            text: "Edited model memory from cycle 0-53.".into(),
+            category: None,
+            observed_at: None,
+            expected_revision: 1,
+            client_operation_id: "turns-zero-add".into(),
+            perspective_character_id: None,
+            turns: Some(range(0, 53)),
+        },
+    )
+    .await
+    .expect("add 0-53");
+    assert_eq!(
+        view(&harness, &conversation_id).await.items[0].cycle_label.as_deref(),
+        Some("0-53")
+    );
+}
+
+#[tokio::test]
 async fn invalid_turn_ranges_are_rejected_and_write_nothing() {
     let harness = harness(Reply::Text("reply"));
     let conversation_id = launch(&harness, "turns-invalid").await;
 
-    for (key, turns) in [("zero", range(0, 10)), ("reversed", range(20, 10))] {
+    for (key, turns) in [("reversed", range(20, 10))] {
         let error = memory_add(
             &harness.context,
             dto::MemoryAddRequest {
