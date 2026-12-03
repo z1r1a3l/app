@@ -228,8 +228,8 @@ mod tests {
     }
 
     #[test]
-    fn new_rejects_zero_and_reversed_ranges() {
-        assert!(MemoryTurnRange::new(0, 10).is_none());
+    fn new_accepts_zero_based_and_rejects_reversed_ranges() {
+        assert_eq!(MemoryTurnRange::new(0, 53).expect("0-based").label(), "0-53");
         assert!(MemoryTurnRange::new(1, 0).is_none());
         assert!(MemoryTurnRange::new(20, 10).is_none());
         assert_eq!(
@@ -291,7 +291,7 @@ mod tests {
         let database = open();
         let connection = database.connection().expect("lock");
         for sql in [
-            "INSERT INTO fork_memory_turns (memory_id,space_id,turn_start,turn_end,updated_at) VALUES ('m','s',0,2,1)",
+            "INSERT INTO fork_memory_turns (memory_id,space_id,turn_start,turn_end,updated_at) VALUES ('m','s',-1,2,1)",
             "INSERT INTO fork_memory_turns (memory_id,space_id,turn_start,turn_end,updated_at) VALUES ('m','s',5,4,1)",
             "INSERT INTO fork_memory_turns (memory_id,space_id,turn_start,turn_end,updated_at) VALUES ('','s',1,2,1)",
         ] {

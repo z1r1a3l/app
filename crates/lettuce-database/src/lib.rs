@@ -362,6 +362,12 @@ const MIGRATION_9008: Migration = Migration {
     sql: include_str!("../migrations/9008_fork_chapter_always_recall.sql"),
 };
 
+/// Fork-only migration; see migrations/9009_fork_memory_turns_zero_based.sql.
+const MIGRATION_9009: Migration = Migration {
+    id: 9009,
+    sql: include_str!("../migrations/9009_fork_memory_turns_zero_based.sql"),
+};
+
 const MIGRATIONS: &[Migration] = &[
     MIGRATION_1,
     MIGRATION_2,
@@ -420,6 +426,7 @@ const MIGRATIONS: &[Migration] = &[
     MIGRATION_9006,
     MIGRATION_9007,
     MIGRATION_9008,
+    MIGRATION_9009,
 ];
 
 const PROVIDER_CONFIG_FORMAT_VERSION: u32 = 1;
