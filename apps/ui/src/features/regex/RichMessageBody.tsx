@@ -30,7 +30,9 @@ export function RichMessageBody({ text }: { text: string }) {
   // a rewrite between pointerdown and click lands the tap on a detached node.
   const pressed = useRef(false);
   const [html, setHtml] = useState(fresh);
+  const latest = useRef(fresh);
   useEffect(() => {
+    latest.current = fresh;
     if (!pressed.current) setHtml(fresh);
   }, [fresh]);
   useEffect(() => {
@@ -52,8 +54,6 @@ export function RichMessageBody({ text }: { text: string }) {
       window.removeEventListener("pointercancel", up);
     };
   }, []);
-  const latest = useRef(fresh);
-  latest.current = fresh;
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
