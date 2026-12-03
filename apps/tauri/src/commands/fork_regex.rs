@@ -46,6 +46,16 @@ pub async fn regex_import_parse(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn regex_preset_import(
+    context: State<'_, ApiContextSlot>,
+    request: dto::RegexPresetImportRequest,
+) -> Result<dto::RegexPresetImportResult, ApiError> {
+    let context = context.snapshot()?;
+    api::regex_preset_import(&context, request).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn regex_test(
     context: State<'_, ApiContextSlot>,
     request: dto::RegexTestRequest,

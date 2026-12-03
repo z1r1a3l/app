@@ -129,7 +129,10 @@ export function PromptsPage() {
     const result = await commitImport(api, importing.source, importing.preview.digest, importing.operation);
     if (result.kind !== "imported") throw new ApiFailure("unsupported", "prompt import did not return an entity", null);
     setImporting(null);
-    if (result.warnings.length) toast.warning(t("Imported with notes")); else toast.success(t("Imported {{name}}", { name: importing.preview.name }));
+    // fork: an ST preset's regex scripts are bound to the new prompt; say how many.
+    const bound = await api.call("regexScopeGet", { scope: { kind: "preset", id: result.id } }).then((view) => view.scripts.length, () => 0);
+    if (bound > 0) toast.success(t("Imported {{name}} with regex scripts", { name: importing.preview.name, count: bound }));
+    else if (result.warnings.length) toast.warning(t("Imported with notes")); else toast.success(t("Imported {{name}}", { name: importing.preview.name }));
     open(result.id);
   });
   const row = (prompt: PromptSummary, isFlat = false) => <PromptRow key={prompt.id} prompt={prompt} flat={isFlat} onOpen={() => open(prompt.id)} onMenu={() => setMenuFor(prompt)} />;

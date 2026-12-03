@@ -17,6 +17,8 @@ pub(crate) mod fork_chat_regex;
 pub use fork_chat_regex::{chat_regex_settings_get, chat_regex_settings_set};
 pub(crate) mod fork_macros;
 pub use fork_macros::{macro_message_rolls, macro_preview, macro_vars_get, macro_vars_replace};
+pub(crate) mod fork_preset_import;
+pub use fork_preset_import::regex_preset_import;
 pub(crate) mod fork_regex;
 pub use fork_regex::{
     regex_conversation_scripts, regex_import_parse, regex_pending_scopes, regex_scope_get,

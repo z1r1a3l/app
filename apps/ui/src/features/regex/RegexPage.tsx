@@ -86,6 +86,7 @@ function ScriptRow({
 export function RegexScopeList({ scope, title, hint, switchLabel }: { scope: Scope; title: string; hint: string; switchLabel: string }) {
   const { t } = useTranslation("regex");
   const api = useApi();
+  const client = useQueryClient();
   const view = useRegexScope(scope);
   const { replace, state } = useRegexWrite(scope);
   const [editing, setEditing] = useState<{ script: RegexScriptDto; isNew: boolean } | null>(null);
@@ -95,7 +96,22 @@ export function RegexScopeList({ scope, title, hint, switchLabel }: { scope: Sco
   const importFile = async (picked: File | undefined) => {
     if (!picked) return;
     try {
-      const parsed = await api.call("regexImportParse", { json: await picked.text() });
+      const json = await picked.text();
+      const parsed = await api.call("regexImportParse", { json });
+      if (parsed.kind === "sillytavern_preset" && scope.kind !== "preset") {
+        // fork: a whole ST preset becomes a prompt preset with its scripts bound to it.
+        const ok = await confirm({
+          title: t("presetImport.title"),
+          message: t("presetImport.body", { count: parsed.scripts.length }),
+          confirmLabel: t("presetImport.create"),
+        });
+        if (!ok) return;
+        const made = await api.call("regexPresetImport", { json, file_name: picked.name, client_operation_id: newScriptId() });
+        toast.success(t("presetImport.done", { name: made.name, count: made.scripts }));
+        void client.invalidateQueries({ queryKey: regexQueryKeys.all });
+        void client.invalidateQueries({ queryKey: ["prompts"] });
+        return;
+      }
       const known = new Set(scripts.map((script) => script.id));
       const fresh = parsed.scripts.map((script) => (known.has(script.id) ? { ...script, id: newScriptId() } : script));
       await save([...scripts, ...fresh]);

@@ -373,5 +373,7 @@
   "Kept your version": "Kept your version",
   "Open prompts": "Open prompts",
   "Edited prompts updated count_one": "{{count}} edited prompt has a built-in update",
-  "Edited prompts updated count_other": "{{count}} edited prompts have built-in updates"
+  "Edited prompts updated count_other": "{{count}} edited prompts have built-in updates",
+  "Imported {{name}} with regex scripts_one": "Imported {{name}} · {{count}} regex script bound, allow it in Regex scripts",
+  "Imported {{name}} with regex scripts_other": "Imported {{name}} · {{count}} regex scripts bound, allow them in Regex scripts"
 }

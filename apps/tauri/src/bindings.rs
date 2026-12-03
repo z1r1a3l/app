@@ -341,6 +341,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::fork_regex::regex_scope_replace,
             commands::fork_regex::regex_scope_state_set,
             commands::fork_regex::regex_import_parse,
+            commands::fork_regex::regex_preset_import,
             commands::fork_regex::regex_test,
             commands::fork_regex::regex_conversation_scripts,
             commands::fork_regex::regex_pending_scopes,

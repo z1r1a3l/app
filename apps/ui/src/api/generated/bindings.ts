@@ -325,6 +325,7 @@ export const commands = {
 	regexScopeReplace: (request: RegexScriptsReplaceRequest) => typedError<RegexScopeView, ApiError_Serialize>(__TAURI_INVOKE("regex_scope_replace", { request })),
 	regexScopeStateSet: (request: RegexScopeStateRequest) => typedError<RegexScopeView, ApiError_Serialize>(__TAURI_INVOKE("regex_scope_state_set", { request })),
 	regexImportParse: (request: RegexImportParseRequest) => typedError<RegexImportView, ApiError_Serialize>(__TAURI_INVOKE("regex_import_parse", { request })),
+	regexPresetImport: (request: RegexPresetImportRequest) => typedError<RegexPresetImportResult, ApiError_Serialize>(__TAURI_INVOKE("regex_preset_import", { request })),
 	regexTest: (request: RegexTestRequest) => typedError<RegexTestResult, ApiError_Serialize>(__TAURI_INVOKE("regex_test", { request })),
 	regexConversationScripts: (request: RegexConversationRequest) => typedError<RegexConversationScripts, ApiError_Serialize>(__TAURI_INVOKE("regex_conversation_scripts", { request })),
 	regexPendingScopes: () => typedError<RegexScopeRef[], ApiError_Serialize>(__TAURI_INVOKE("regex_pending_scopes")),
@@ -9077,6 +9078,23 @@ export type RegexImportView = {
 	kind: string,
 	name: string | null,
 	scripts: RegexScriptDto[],
+};
+
+/**
+ *  Fork: imports a whole SillyTavern preset from the Regex page: creates the
+ *  prompt preset and binds the file's regex scripts to it (pending).
+ */
+export type RegexPresetImportRequest = {
+	json: string,
+	file_name: string | null,
+	client_operation_id: string,
+};
+
+export type RegexPresetImportResult = {
+	prompt_id: string,
+	name: string,
+	/**  Regex scripts bound to the new prompt preset. */
+	scripts: number,
 };
 
 export type RegexScopeKindDto = "global" | "preset" | "character" |

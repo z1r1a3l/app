@@ -103,6 +103,27 @@ pub struct RegexImportView {
     pub scripts: Vec<RegexScriptDto>,
 }
 
+/// Fork: imports a whole SillyTavern preset from the Regex page: creates the
+/// prompt preset and binds the file's regex scripts to it (pending).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct RegexPresetImportRequest {
+    pub json: String,
+    pub file_name: Option<String>,
+    pub client_operation_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct RegexPresetImportResult {
+    pub prompt_id: String,
+    pub name: String,
+    /// Regex scripts bound to the new prompt preset.
+    pub scripts: u32,
+}
+
 /// Scripts the chat view runs on messages before it shows them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

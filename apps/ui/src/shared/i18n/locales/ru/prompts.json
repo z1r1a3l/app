@@ -385,5 +385,9 @@
   "Edited prompts updated count_one": "У {{count}} изменённого промпта есть обновление встроенной версии",
   "Edited prompts updated count_few": "У {{count}} изменённых промптов есть обновления встроенной версии",
   "Edited prompts updated count_many": "У {{count}} изменённых промптов есть обновления встроенной версии",
-  "Edited prompts updated count_other": "У {{count}} изменённого промпта есть обновление встроенной версии"
+  "Edited prompts updated count_other": "У {{count}} изменённого промпта есть обновление встроенной версии",
+  "Imported {{name}} with regex scripts_one": "{{name}} импортирован · привязан {{count}} regex-скрипт, разрешите его в «Скриптах регулярных выражений»",
+  "Imported {{name}} with regex scripts_few": "{{name}} импортирован · привязано {{count}} regex-скрипта, разрешите их в «Скриптах регулярных выражений»",
+  "Imported {{name}} with regex scripts_many": "{{name}} импортирован · привязано {{count}} regex-скриптов, разрешите их в «Скриптах регулярных выражений»",
+  "Imported {{name}} with regex scripts_other": "{{name}} импортирован · привязано {{count}} regex-скрипта, разрешите их в «Скриптах регулярных выражений»"
 }

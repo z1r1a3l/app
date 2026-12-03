@@ -96,5 +96,13 @@
     "keepEditing": "Keep editing"
   },
   "moveUp": "Move up",
-  "moveDown": "Move down"
+  "moveDown": "Move down",
+  "presetImport": {
+    "title": "This is a full SillyTavern preset",
+    "body_one": "A prompt preset will be created from it with its {{count}} regex script bound to it. It waits for your permission and runs only in chats that use this preset.",
+    "body_other": "A prompt preset will be created from it with its {{count}} regex scripts bound to it. They wait for your permission and run only in chats that use this preset.",
+    "create": "Create preset",
+    "done_one": "Created preset {{name}} with {{count}} script",
+    "done_other": "Created preset {{name}} with {{count}} scripts"
+  }
 }
