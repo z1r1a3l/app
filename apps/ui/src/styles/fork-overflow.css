@@ -14,11 +14,17 @@
   }
 }
 
+/*
+ * Segmented controls: an option may wrap at spaces ("Без пузыря") but a word
+ * is never cut in the middle ("Кон|тур"). Options keep at least their longest
+ * word; when even that does not fit (large system font, narrow phone) the
+ * label gets smaller and the group scrolls sideways as a last resort.
+ */
 [role="radiogroup"] {
   max-width: 100%;
 }
 [role="radiogroup"] > button[role="radio"] {
-  min-width: 0;
+  min-width: min-content;
   height: auto;
   min-height: 1.75rem;
   padding-block: 0.25rem;
@@ -27,23 +33,23 @@
   flex: 1 1 auto;
 }
 [role="radiogroup"] > button[role="radio"] > span:last-child {
-  min-width: 0;
+  min-width: min-content;
   white-space: normal;
   text-align: center;
   line-height: 1.15;
-  hyphens: auto;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
 }
-
-/*
- * Fork: header rows built as `flex flex-wrap` with a `min-w-0 flex-1` lead
- * text beside action buttons (Memory → Summary parts, and similar). With a
- * zero flex-basis the text shrank to one word per line instead of letting
- * the buttons wrap. A real basis keeps the text readable and drops the
- * buttons below it on phones.
- */
 @media (max-width: 640px) {
-  .flex.flex-wrap > .min-w-0.flex-1 {
-    flex-basis: 12rem;
+  [role="radiogroup"] {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  [role="radiogroup"] > button[role="radio"] {
+    padding-inline: 0.375rem;
+  }
+  [role="radiogroup"] > button[role="radio"] > span:last-child {
+    font-size: clamp(0.6875rem, 3.3vw, 0.8125rem);
   }
 }
