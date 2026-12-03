@@ -343,6 +343,9 @@ export const commands = {
 	chapterRecallConfigSet: (request: ChapterRecallConfigDto) => typedError<ChapterRecallConfigDto, ApiError_Serialize>(__TAURI_INVOKE("chapter_recall_config_set", { request })),
 	chapterAlwaysRecallList: (request: ChapterAlwaysRecallListRequest) => typedError<ChapterAlwaysRecallListView, ApiError_Serialize>(__TAURI_INVOKE("chapter_always_recall_list", { request })),
 	chapterAlwaysRecallSet: (request: ChapterAlwaysRecallSetRequest) => typedError<ChapterAlwaysRecallListView, ApiError_Serialize>(__TAURI_INVOKE("chapter_always_recall_set", { request })),
+	forkLorebookHistory: (request: ForkLorebookHistoryRequest) => typedError<ForkLorebookHistoryView, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_history", { request })),
+	forkLorebookApply: (request: ForkLorebookApplyRequest_Deserialize) => typedError<LorebookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_apply", { request })),
+	forkLorebookRevert: (request: ForkLorebookRevertRequest) => typedError<LorebookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_revert", { request })),
 	macroVarsGet: (request: MacroVarsRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_get", { request })),
 	macroVarsReplace: (request: MacroVarsReplaceRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_replace", { request })),
 	macroPreview: (request: MacroPreviewRequest) => typedError<MacroPreviewResult, ApiError_Serialize>(__TAURI_INVOKE("macro_preview", { request })),
@@ -3120,6 +3123,110 @@ export type FilesPicked = {
 };
 
 export type FlagChange = { type: "set"; value: boolean } | { type: "reset" };
+
+export type ForkLorebookApplyChange = ForkLorebookApplyChange_Serialize | ForkLorebookApplyChange_Deserialize;
+
+export type ForkLorebookApplyChange_Deserialize = {
+	mutation: LorebookEntryMutationInput_Deserialize,
+	/**  The draft job that proposed it. */
+	job_id: string | null,
+};
+
+export type ForkLorebookApplyChange_Serialize = {
+	mutation: LorebookEntryMutationInput_Serialize,
+	/**  The draft job that proposed it. */
+	job_id: string | null,
+};
+
+export type ForkLorebookApplyOrigin = "chat_review" | "chat_editor";
+
+/**  Entry writes made from a chat, recorded with where they came from. */
+export type ForkLorebookApplyRequest = ForkLorebookApplyRequest_Serialize | ForkLorebookApplyRequest_Deserialize;
+
+/**  Entry writes made from a chat, recorded with where they came from. */
+export type ForkLorebookApplyRequest_Deserialize = {
+	client_operation_id: string,
+	lorebook_id: string,
+	expected_revision: number,
+	scope: ForkLorebookChangeScope,
+	origin: ForkLorebookApplyOrigin,
+	conversation_id: string,
+	/**  Newest source message of the draft; the chat's head when none. */
+	anchor_message_id: string | null,
+	changes: ForkLorebookApplyChange_Deserialize[],
+};
+
+/**  Entry writes made from a chat, recorded with where they came from. */
+export type ForkLorebookApplyRequest_Serialize = {
+	client_operation_id: string,
+	lorebook_id: string,
+	expected_revision: number,
+	scope: ForkLorebookChangeScope,
+	origin: ForkLorebookApplyOrigin,
+	conversation_id: string,
+	/**  Newest source message of the draft; the chat's head when none. */
+	anchor_message_id: string | null,
+	changes: ForkLorebookApplyChange_Serialize[],
+};
+
+export type ForkLorebookChangeKind = "add" | "edit" | "delete" | "reset";
+
+export type ForkLorebookChangeOrigin =
+/**  Library editor, import into an existing book, AI projects. */
+"library" |
+/**  The chat lorebook sheet's review of drafted updates. */
+"chat_review" |
+/**  A manual edit in the chat lorebook sheet. */
+"chat_editor" | "revert" | "promote";
+
+export type ForkLorebookChangeScope =
+/**  The shared book. */
+"global" |
+/**  Only one chat (overlay). */
+"chat";
+
+/**  One recorded change of an entry. */
+export type ForkLorebookChangeView = {
+	id: string,
+	lorebook_id: string,
+	entry_id: string,
+	scope: ForkLorebookChangeScope,
+	kind: ForkLorebookChangeKind,
+	origin: ForkLorebookChangeOrigin,
+	conversation_id: string | null,
+	branch_id: string,
+	anchor_message_id: string,
+	job_id: string,
+	reverts_change_id: string,
+	/**  The entry before the change; none for an add. */
+	before: LorebookEntryView | null,
+	/**  The entry after the change; none for a delete or reset. */
+	after: LorebookEntryView | null,
+	promoted_at: number | null,
+	created_at: number,
+};
+
+export type ForkLorebookHistoryRequest = {
+	lorebook_id: string,
+	/**  One entry, or the whole book. */
+	entry_id: string | null,
+};
+
+/**  Newest first. */
+export type ForkLorebookHistoryView = {
+	changes: ForkLorebookChangeView[],
+};
+
+/**
+ *  Restores what one change replaced. `force` applies it even when the
+ *  entry changed again since.
+ */
+export type ForkLorebookRevertRequest = {
+	client_operation_id: string,
+	change_id: string,
+	expected_revision: number,
+	force: boolean,
+};
 
 export type GeneratedImage = GeneratedImage_Serialize | GeneratedImage_Deserialize;
 
