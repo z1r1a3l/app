@@ -193,20 +193,22 @@ export function newestSource(messages: readonly TimelineMessage[], ids: readonly
 }
 
 /**
- * One revision-checked write that applies every accepted proposal, recorded in
- * the lorebook history with this chat, the anchor message and each draft job.
+ * One revision-checked write that applies every accepted proposal, to the shared
+ * book or only to this chat (`scope`), recorded with this chat, the anchor
+ * message and each draft job.
  */
 export function applyRequest(
   book: LorebookView_Serialize,
   accepted: readonly Proposal[],
   conversationId: string,
   anchorMessageId: string | null,
+  scope: "chat" | "global" = "global",
 ): ForkLorebookApplyRequest_Deserialize {
   return {
     client_operation_id: crypto.randomUUID(),
     lorebook_id: book.lorebook.id,
     expected_revision: book.lorebook.revision,
-    scope: "global",
+    scope,
     origin: "chat_review",
     conversation_id: conversationId,
     anchor_message_id: anchorMessageId,

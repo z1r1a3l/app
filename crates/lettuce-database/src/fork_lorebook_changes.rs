@@ -131,6 +131,14 @@ impl LorebookChangeRow {
 
     #[must_use]
     pub fn after_entry(&self) -> Option<LorebookEntry> {
+        if self.scope == LorebookChangeScope::Chat && self.kind == LorebookChangeKind::Edit {
+            // Chat edits keep only the changed fields: lay them over `before`.
+            let mut entry = self.before_entry()?;
+            serde_json::from_value::<lettuce_context::fork_lorebook::EntryPatch>(self.after.clone())
+                .ok()?
+                .apply(&mut entry);
+            return Some(entry);
+        }
         serde_json::from_value(self.after.clone()).ok()
     }
 }

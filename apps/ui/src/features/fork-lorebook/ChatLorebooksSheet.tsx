@@ -3,14 +3,16 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, BookOpen, ExternalLink, FilePlus2, History, ListChecks, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, FilePlus2, History, ListChecks, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  Badge,
   Button,
   EmptyState,
   icon,
   IconButton,
   ListGroup,
+  ListRow,
   ListRowButton,
   LoadingState,
   Progress,
@@ -22,7 +24,7 @@ import { isApiFailure } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import { useApi } from "@/api/use-api";
 import { lorebooksQuery } from "@/entities/lorebook";
-import { LorebookEntrySheet, lorebookBookKey, lorebookBookQuery } from "@/features/library";
+import { LorebookEntrySheet } from "@/features/library";
 import { FailureState } from "@/shared/ui/FailureState";
 import {
   activeLorebooksQuery,
@@ -39,6 +41,8 @@ import {
 import { DraftForm, type DraftPlan, type FormMode } from "./DraftForm";
 import { LorebookHistory } from "@/features/fork-lorebook-history";
 import { ProposalReview, type Failed, type Unchanged } from "./ProposalReview";
+import { chatBookKey, chatBookQuery, chatEntryWrite, loadScope, type WriteScope } from "./scope";
+import { ScopeChoice } from "./ScopeChoice";
 
 type Screen =
   | { kind: "home" }
@@ -54,6 +58,8 @@ interface Editing {
   entry: LorebookEntryView | null;
   initial?: Partial<LorebookEntryInput_Serialize>;
   fromProposal?: string;
+  /** The message a chat-only save is anchored at (the chat's head when null). */
+  anchor?: string | null;
 }
 
 export function ChatLorebooksSheet({
@@ -82,6 +88,8 @@ export function ChatLorebooksSheet({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [applying, setApplying] = useState(false);
+  const [scope, setScope] = useState<WriteScope>(loadScope);
+  const [resetting, setResetting] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
 
   const active = useQuery({ ...activeLorebooksQuery(api, conversationId), enabled: open });
@@ -92,7 +100,7 @@ export function ChatLorebooksSheet({
     return (active.data ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
   }, [active.data, all.data]);
   const bookScreenId = screen.kind === "book" ? screen.bookId : null;
-  const book = useQuery({ ...lorebookBookQuery(api, bookScreenId ?? ""), enabled: open && bookScreenId !== null });
+  const book = useQuery({ ...chatBookQuery(api, conversationId, bookScreenId ?? ""), enabled: open && bookScreenId !== null });
 
   const running = screen.kind === "running";
   const close = () => {
@@ -106,8 +114,9 @@ export function ChatLorebooksSheet({
     if (code) toast.error(creation(`jobErrors.${code}`, { defaultValue: creation("jobErrors.unknown") }));
     else toast.error(common(`errors.code.${isApiFailure(error) ? error.code : "internal"}`));
   };
+  // The book as this chat sees it: drafts and edits start from the chat's own version.
   const freshBook = (bookId: string) =>
-    client.fetchQuery({ ...lorebookBookQuery(api, bookId), staleTime: 0 });
+    client.fetchQuery({ ...chatBookQuery(api, conversationId, bookId), staleTime: 0 }).then((view) => view.book);
 
   const start = async (plan: DraftPlan) => {
     const abort = new AbortController();
@@ -133,6 +142,7 @@ export function ChatLorebooksSheet({
         setEditing({
           book: target,
           entry: null,
+          anchor: newestSource(messages, plan.messageIds),
           initial: {
             title: outcome.draft.title,
             content: outcome.draft.content,
@@ -183,8 +193,8 @@ export function ChatLorebooksSheet({
     setApplying(true);
     try {
       const current = await freshBook(screen.bookId);
-      const view = await api.call("forkLorebookApply", applyRequest(current, accepted, conversationId, screen.anchor));
-      client.setQueryData(lorebookBookKey(screen.bookId), view);
+      const view = await api.call("forkLorebookApply", applyRequest(current, accepted, conversationId, screen.anchor, scope));
+      client.setQueryData(chatBookKey(conversationId, screen.bookId), view);
       await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
       toast.success(t("review.applied", { count: accepted.length }));
       const rest = screen.proposals.filter((proposal) => !selected.has(proposal.entry.id));
@@ -195,6 +205,26 @@ export function ChatLorebooksSheet({
       fail(error);
     } finally {
       setApplying(false);
+    }
+  };
+
+  /** Drops this chat's version of one entry (every entry when null) from here on. */
+  const reset = async (bookId: string, entryId: string | null) => {
+    setResetting(entryId ?? "all");
+    try {
+      const view = await api.call("forkLorebookChatReset", {
+        client_operation_id: crypto.randomUUID(),
+        conversation_id: conversationId,
+        lorebook_id: bookId,
+        entry_id: entryId,
+      });
+      client.setQueryData(chatBookKey(conversationId, bookId), view);
+      await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
+      toast.success(t(entryId ? "chat.restored" : "chat.resetDone"));
+    } catch (error) {
+      fail(error);
+    } finally {
+      setResetting(null);
     }
   };
 
@@ -265,68 +295,119 @@ export function ChatLorebooksSheet({
         </div>
       );
   } else if (screen.kind === "book") {
-    title = book.data?.lorebook.name ?? t("title");
+    title = book.data?.book.lorebook.name ?? t("title");
     body = book.isPending ? (
       <LoadingState label={t("loading")} />
     ) : book.isError ? (
       <FailureState error={book.error} onRetry={() => void book.refetch()} />
     ) : (
-      <div className="space-y-4 pb-1">
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" leading={<Plus size={icon.sm} />} onClick={() => setEditing({ book: book.data, entry: null })}>
-            {t("book.add")}
-          </Button>
-          {direct && (
-            <Button
-              variant="secondary"
-              size="sm"
-              leading={<FilePlus2 size={icon.sm} />}
-              onClick={() => setScreen({ kind: "form", mode: "create", bookId: screen.bookId, entryIds: [] })}
-            >
-              {t("book.generate")}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            leading={<History size={icon.sm} />}
-            onClick={() => setScreen({ kind: "history", bookId: screen.bookId })}
-          >
-            {t("history.open")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            leading={<ExternalLink size={icon.sm} />}
-            onClick={() => {
-              onClose();
-              void navigate({ to: "/library/lorebooks/$lorebookId", params: { lorebookId: screen.bookId } });
-            }}
-          >
-            {t("book.openEditor")}
-          </Button>
-        </div>
-        {book.data.entries.length === 0 ? (
-          <EmptyState size="sm" title={t("book.empty")} />
-        ) : (
-          <ListGroup label={t("book.entries", { count: book.data.entries.length })}>
-            {book.data.entries.map((entry) => (
-              <ListRowButton
-                key={entry.id}
-                title={entry.title || t("untitled")}
-                description={<span className="line-clamp-2">{entry.content}</span>}
-                className={entry.enabled ? undefined : "opacity-60"}
-                chevron
-                onClick={() => setEditing({ book: book.data, entry })}
-              />
-            ))}
-          </ListGroup>
-        )}
-      </div>
+      (() => {
+        const view = book.data;
+        const changed = new Set(view.changed);
+        const added = new Set(view.added);
+        const own = changed.size + added.size + view.deleted.length;
+        return (
+          <div className="space-y-4 pb-1">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" leading={<Plus size={icon.sm} />} onClick={() => setEditing({ book: view.book, entry: null })}>
+                {t("book.add")}
+              </Button>
+              {direct && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leading={<FilePlus2 size={icon.sm} />}
+                  onClick={() => setScreen({ kind: "form", mode: "create", bookId: screen.bookId, entryIds: [] })}
+                >
+                  {t("book.generate")}
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                leading={<History size={icon.sm} />}
+                onClick={() => setScreen({ kind: "history", bookId: screen.bookId })}
+              >
+                {t("history.open")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                leading={<ExternalLink size={icon.sm} />}
+                onClick={() => {
+                  onClose();
+                  void navigate({ to: "/library/lorebooks/$lorebookId", params: { lorebookId: screen.bookId } });
+                }}
+              >
+                {t("book.openEditor")}
+              </Button>
+            </div>
+            {own > 0 && (
+              <div className="space-y-2 rounded-2xl bg-fill p-3">
+                <p className="text-sm text-fg-2">{t("chat.summary", { count: own })}</p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leading={<RotateCcw size={icon.sm} />}
+                  loading={resetting === "all"}
+                  disabled={resetting !== null}
+                  onClick={() => void reset(screen.bookId, null)}
+                >
+                  {t("chat.resetAll")}
+                </Button>
+              </div>
+            )}
+            {view.book.entries.length === 0 ? (
+              <EmptyState size="sm" title={t("book.empty")} />
+            ) : (
+              <ListGroup label={t("book.entries", { count: view.book.entries.length })}>
+                {view.book.entries.map((entry) => (
+                  <ListRowButton
+                    key={entry.id}
+                    title={
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate">{entry.title || t("untitled")}</span>
+                        {changed.has(entry.id) && <Badge tone="accent">{t("chat.changed")}</Badge>}
+                        {added.has(entry.id) && <Badge tone="info">{t("chat.added")}</Badge>}
+                      </span>
+                    }
+                    description={<span className="line-clamp-2">{entry.content}</span>}
+                    className={entry.enabled ? undefined : "opacity-60"}
+                    chevron
+                    onClick={() => setEditing({ book: view.book, entry })}
+                  />
+                ))}
+              </ListGroup>
+            )}
+            {view.deleted.length > 0 && (
+              <ListGroup label={t("chat.hidden", { count: view.deleted.length })}>
+                {view.deleted.map((entry) => (
+                  <ListRow
+                    key={entry.id}
+                    title={<span className="truncate text-fg-3 line-through">{entry.title || t("untitled")}</span>}
+                    description={<span className="line-clamp-1">{entry.content}</span>}
+                    trailing={
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={resetting === entry.id}
+                        disabled={resetting !== null}
+                        onClick={() => void reset(screen.bookId, entry.id)}
+                      >
+                        {t("chat.restore")}
+                      </Button>
+                    }
+                  />
+                ))}
+              </ListGroup>
+            )}
+          </div>
+        );
+      })()
     );
   } else if (screen.kind === "history") {
     title = t("history.title");
-    body = <LorebookHistory lorebookId={screen.bookId} />;
+    body = <LorebookHistory lorebookId={screen.bookId} conversationId={conversationId} />;
   } else if (screen.kind === "form") {
     title = t(`form.title.${screen.mode}`);
     body = (
@@ -406,6 +487,7 @@ export function ChatLorebooksSheet({
                 entry: current.entries.find((entry) => entry.id === proposal.entry.id) ?? proposal.entry,
                 initial: { title: proposal.title, content: proposal.content, keywords: proposal.keywords },
                 fromProposal: proposal.entry.id,
+                anchor: screen.anchor,
               }),
             )
             .catch(fail)
@@ -413,6 +495,8 @@ export function ChatLorebooksSheet({
       />
     );
     footer = (
+      <div className="space-y-2">
+      <ScopeChoice value={scope} onChange={setScope} />
       <div className="flex gap-2">
         <Button variant="ghost" className="flex-1" disabled={applying} onClick={home}>
           {t("review.discard")}
@@ -426,6 +510,7 @@ export function ChatLorebooksSheet({
         >
           {t("review.apply", { count: selected.size })}
         </Button>
+      </div>
       </div>
     );
   }
@@ -458,6 +543,8 @@ export function ChatLorebooksSheet({
           {...(editing.initial ? { initial: editing.initial } : {})}
           open
           phone={phone}
+          write={chatEntryWrite(api, { conversationId, scope, anchor: editing.anchor ?? null })}
+          footerExtra={<ScopeChoice value={scope} onChange={setScope} />}
           onClose={() => setEditing(null)}
           onSaved={() => {
             if (editing.fromProposal) dropProposal(editing.fromProposal);

@@ -344,8 +344,10 @@ export const commands = {
 	chapterAlwaysRecallList: (request: ChapterAlwaysRecallListRequest) => typedError<ChapterAlwaysRecallListView, ApiError_Serialize>(__TAURI_INVOKE("chapter_always_recall_list", { request })),
 	chapterAlwaysRecallSet: (request: ChapterAlwaysRecallSetRequest) => typedError<ChapterAlwaysRecallListView, ApiError_Serialize>(__TAURI_INVOKE("chapter_always_recall_set", { request })),
 	forkLorebookHistory: (request: ForkLorebookHistoryRequest) => typedError<ForkLorebookHistoryView, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_history", { request })),
-	forkLorebookApply: (request: ForkLorebookApplyRequest_Deserialize) => typedError<LorebookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_apply", { request })),
+	forkLorebookApply: (request: ForkLorebookApplyRequest_Deserialize) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_apply", { request })),
 	forkLorebookRevert: (request: ForkLorebookRevertRequest) => typedError<LorebookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_revert", { request })),
+	forkLorebookChatView: (request: ForkLorebookChatViewRequest) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_chat_view", { request })),
+	forkLorebookChatReset: (request: ForkLorebookChatResetRequest) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_chat_reset", { request })),
 	macroVarsGet: (request: MacroVarsRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_get", { request })),
 	macroVarsReplace: (request: MacroVarsReplaceRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_replace", { request })),
 	macroPreview: (request: MacroPreviewRequest) => typedError<MacroPreviewResult, ApiError_Serialize>(__TAURI_INVOKE("macro_preview", { request })),
@@ -3204,6 +3206,56 @@ export type ForkLorebookChangeView = {
 	after: LorebookEntryView | null,
 	promoted_at: number | null,
 	created_at: number,
+};
+
+/**
+ *  A book as one chat sees it on its active branch: the shared book with the
+ *  chat's own changes on top.
+ */
+export type ForkLorebookChatBookView = ForkLorebookChatBookView_Serialize | ForkLorebookChatBookView_Deserialize;
+
+/**
+ *  A book as one chat sees it on its active branch: the shared book with the
+ *  chat's own changes on top.
+ */
+export type ForkLorebookChatBookView_Deserialize = {
+	book: LorebookView_Deserialize,
+	/**  Shared entries this chat changed. */
+	changed: string[],
+	/**  Entries only this chat has. */
+	added: string[],
+	/**  Shared entries this chat hides, as they are in the shared book. */
+	deleted: LorebookEntryView[],
+};
+
+/**
+ *  A book as one chat sees it on its active branch: the shared book with the
+ *  chat's own changes on top.
+ */
+export type ForkLorebookChatBookView_Serialize = {
+	book: LorebookView_Serialize,
+	/**  Shared entries this chat changed. */
+	changed: string[],
+	/**  Entries only this chat has. */
+	added: string[],
+	/**  Shared entries this chat hides, as they are in the shared book. */
+	deleted: LorebookEntryView[],
+};
+
+/**
+ *  Drops this chat's version of one entry (all of them when `entry_id` is
+ *  none) from the current message on; earlier branches keep theirs.
+ */
+export type ForkLorebookChatResetRequest = {
+	client_operation_id: string,
+	conversation_id: string,
+	lorebook_id: string,
+	entry_id: string | null,
+};
+
+export type ForkLorebookChatViewRequest = {
+	conversation_id: string,
+	lorebook_id: string,
 };
 
 export type ForkLorebookHistoryRequest = {
