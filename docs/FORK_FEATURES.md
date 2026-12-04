@@ -9,8 +9,8 @@
 ## How the fork is organised (useful for cherry-picking)
 
 - **New code lives in new files named `fork_*`** (Rust) or `fork-*` / own folders (UI). The same name tells you what to take with a feature.
-- **Migrations use ids 9001 to 9009** (`crates/lettuce-database/migrations/`, plus lines in `checksums.txt`). They are far from the sequential ids on purpose, so a rebase never collides. If you take any, renumber to your next free id and recompute the checksum. Every fork table is prefixed `fork_`.
-- **Process-wide sources instead of new trait parameters.** Prompt assembly is generic over many repository traits. Rather than thread one more trait through every caller, the composition root registers a source once: `fork_regex::set_regex_source`, `fork_macros::set_var_store`, `fork_helper::set_state_source`, `lettuce_memory::set_chapter_recall_source` (`composition.rs`). With no source registered (tests, isolated previews) the feature does nothing.
+- **Migrations use ids 9001 to 9010** (`crates/lettuce-database/migrations/`, plus lines in `checksums.txt`). They are far from the sequential ids on purpose, so a rebase never collides. If you take any, renumber to your next free id and recompute the checksum. Every fork table is prefixed `fork_`.
+- **Process-wide sources instead of new trait parameters.** Prompt assembly is generic over many repository traits. Rather than thread one more trait through every caller, the composition root registers a source once: `fork_regex::set_regex_source`, `fork_macros::set_var_store`, `fork_helper::set_state_source`, `lettuce_memory::set_chapter_recall_source`, `fork_lorebook::set_overlay_source` (`composition.rs`). With no source registered (tests, isolated previews) the feature does nothing.
 - **Commands.** Each feature has `crates/lettuce-contracts/src/fork_*.rs` (DTOs), `crates/lettuce-app/src/api/fork_*.rs` (API) and `apps/tauri/src/commands/fork_*.rs` (thin wrappers). They are registered in `apps/tauri/src/bindings.rs`. `apps/ui/src/api/generated/bindings.ts` is regenerated with `bun run bindings:generate` (+634 lines).
 - **Backup and sync.** Every fork table is in `.lettuce` backups (`crates/lettuce-transfer/src/backup/fork_*_backup.rs`, `backup_graph.rs`, `restore_plan.rs`, `backup_adapter.rs`, `restore_writer.rs`). Row codecs for sync are registered in `sync_adapter.rs`. The `fork_` prefix is excluded from the media-asset scan in `purge/media_gc.rs`.
 - **Only new dependency:** the Rust crate `regress` 0.12 (ECMAScript regex, `prohibit-unsafe`), used by the regex engine. No new npm packages; `marked`, `dompurify` and `diff` were already in `apps/ui/package.json`.
@@ -23,7 +23,8 @@
 | 1a Memory turn ranges (9003, 9009) | nothing | independent |
 | 1b Summary solo-compress | nothing | independent |
 | 1c Chapter recall (9006) + always-recall pins (9008) | 1c only; `generation/fork_chapter_recall.rs` calls `fork_helper_run::item_text` (a small text helper that lives in the helper feature, trivial to inline) | Needs the backup/sync plumbing for its tables |
-| 2 Chat lorebook shortcut | upstream `lorebookEntryDraft`; adds a prop to `LorebookEntrySheet` | UI only, no new backend |
+| 2a Chat lorebook shortcut | upstream `lorebookEntryDraft`; adds props to `LorebookEntrySheet` | UI only; 2c upgrades its writes |
+| 2c Lorebook history, revert and per-chat versions (9010) | 2a for the chat UI (history and revert also work from the library editor alone) | Needs the backup/sync plumbing for its table |
 | 3 Regex scripts + HUD (9001, 9007) | engine uses `fork_macros` for macros in replacements | The biggest feature; 4, 5, 6 and 7 build on it |
 | 4 Macros and variables (9002) | nothing (3 optionally calls it) | |
 | 5 Helper model (9004, 9005) | UI plaque renders through 3's `RichMessageBody` | Reuses `JobKind::CreationRun`; no new job kind |
@@ -99,6 +100,23 @@
 - The structured fallback reply is cleaned before it is parsed: `<think>`, `<thinking>` and `<reasoning>` blocks are removed, and prose around a fenced JSON/XML block is dropped (`lettuce-creation/src/fork_fallback_clean.rs`, hooked in `lorebook_entry.rs`).
 - The native attempt's error and fallback parse failures are now logged instead of swallowed (`lorebook_entry_execution.rs`). The logs carry the reply shape, never its text.
 - Both are independent of the rest. They are the application side of section 10.
+
+### 2c. Lorebook change history, revert, and per-chat versions (migration 9010)
+
+- **What and why:** the lorebook writer (and manual edits) used to overwrite the shared book with no trace, and a branch, regenerated reply or new chat could see facts from a scene that never happened there.
+  - **History and revert.** Every added, edited or deleted entry of an existing book is recorded with the previous version, where it came from (library editor, chat review, chat editor, revert) and, for chat writes, the chat, branch, anchor message and draft job. History has a list with word diffs and "Revert to previous" (asks again if the entry changed since). A revert is itself a change. No count limit; only rows of deleted books or chats are pruned.
+  - **Only this chat / whole lorebook.** Writes from the chat lorebook sheet (review of drafted updates, manual add, edit and delete) offer both. "Only this chat" is the default and the last choice is remembered. A chat-only change stores just the changed fields as the chat's own version, anchored at the newest source message of the draft (or the chat head) and the variant that message shows. It is visible on branches whose shown path contains that message and variant, so a branch forked earlier, a regenerated anchor reply, a rewind, and new chats all see the shared book. Entries show "Changed in this chat" / "Only in this chat", hidden ones are listed with Restore, and "Reset to lorebook" drops them all from the current message on.
+  - **Move to lorebook** promotes one chat version into the shared book (overwrite, add or delete), recorded in history; the chat then follows the book for that entry.
+  - Duplicating a chat with messages, or branching into a new chat, carries the chat's versions anchored at copied messages (re-anchored; variant cleared). Prompt sources label entries that are the chat's own version.
+- **How:**
+  - Migration `9010_fork_lorebook_changes.sql`: one append-only table `fork_lorebook_changes` (`scope` global or chat, `kind`, `origin`, anchor, `before_json`, `after_json`, `promoted_at`).
+  - `lettuce-database/src/fork_lorebook_changes.rs`: recording hook at the end of `replace_lorebook_details` (one thin call in `lorebook_adapter.rs`), the chat apply/reset/promote storage, the shown-path query and the `copy_overlay_in` hook called from `conversation_copy_adapter.rs`.
+  - `lettuce-context/src/fork_lorebook.rs` (pure): `EntryPatch`, `resolve` (folds visible rows over the shared entries) and the process-wide overlay source registered in `composition.rs`. Applied in `context_assembler.rs` (`turn_lore`, `live_lorebook_tiers`; path from `fork_prompt_helper::overlay_path`) and `lorebook_entry_preparation.rs`, so activation uses chat-edited keywords.
+  - Commands: `fork_lorebook_history`, `fork_lorebook_apply` (global or chat scope), `fork_lorebook_revert`, `fork_lorebook_chat_view`, `fork_lorebook_chat_reset`, `fork_lorebook_promote` (`api/lorebooks/fork_history.rs`, `contracts/fork_lorebook.rs`, `commands/fork_lorebook.rs`).
+  - Backup field `fork_lorebook` (`fork_lorebook_backup.rs`, omitted when empty so upstream builds still read the backup) and sync kind `fork_lorebook_change`.
+  - UI: `features/fork-lorebook-history/` (history list, `WordDiff`, chat-book query) and `features/fork-lorebook/scope.ts`, `ScopeChoice.tsx`; `LorebookEntrySheet` gained `write` and `footerExtra` props; History button in `LorebookEditorPage`; a badge in `MessageSources.tsx`.
+- **Depends on:** the chat UI part builds on 2a. Backend and history work without it.
+- **Known limits:** the prompt-source label shows the chat's current version, not the state at generation time. A chat-only change cannot be reverted from the history list; use Restore or Reset in the chat.
 
 ---
 
@@ -308,7 +326,7 @@
 ## 12. Suggested order for picking features
 
 1. **Low risk, high value, standalone:** section 10 (provider robustness), 7b (soft placeholders), the 7a detection fix, 1a, 1b, 1d.
-2. **Standalone UI and mobile:** section 9 (archive, markdown descriptions, safe areas, segmented labels), section 2a (lorebook shortcut).
+2. **Standalone UI and mobile:** section 9 (archive, markdown descriptions, safe areas, segmented labels), section 2a (lorebook shortcut), then 2c (history and per-chat versions; it needs migration 9010 and the backup/sync plumbing).
 3. **Memory add-ons:** 1c (chapter recall and pins). Take `item_text` with it.
 4. **The SillyTavern stack, in this order:** 4 (macros) → 3 (regex and HUD) → 7a (preset import) → 5 (helper) → 6 (AetherKit). Each step needs the previous one.
 5. **Section 8 (Discover)** is large and separate. It is a product decision, not a code dependency.
