@@ -6,6 +6,7 @@ import type {
   ForkLorebookApplyRequest_Deserialize,
   ForkLorebookChangeView,
   ForkLorebookChatResetRequest,
+  ForkLorebookPromoteRequest,
   ForkLorebookRevertRequest,
   LorebookEntriesMutateRequest,
   LorebookEntryDraftRequest,
@@ -48,6 +49,7 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
   const reverts: ForkLorebookRevertRequest[] = [];
   const history: ForkLorebookChangeView[] = [];
   const resets: ForkLorebookChatResetRequest[] = [];
+  const promotes: ForkLorebookPromoteRequest[] = [];
   /** What this chat changed in "world" (the chat view lays it over the book). */
   const overlay: { changed: string[]; deleted: string[] } = { changed: [], deleted: [] };
   const chatView = (id: string) => {
@@ -93,6 +95,13 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
       return ok(chatView(request.lorebook_id));
     },
     forkLorebookChatView: ({ lorebook_id }) => ok(chatView(lorebook_id)),
+    forkLorebookPromote: (request) => {
+      promotes.push(request);
+      overlay.changed = overlay.changed.filter((id) => id !== request.entry_id);
+      overlay.deleted = overlay.deleted.filter((id) => id !== request.entry_id);
+      world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
+      return ok(chatView(request.lorebook_id));
+    },
     forkLorebookChatReset: (request) => {
       resets.push(request);
       overlay.changed = [];
@@ -115,7 +124,7 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
       return ok(fixtureJob(job_id, drafts[key] ?? { type: "lorebook_no_entry", reason: "Nothing new." }));
     },
   };
-  return { calls, streams, draftRequests, writes, applies, reverts, history, resets, overlay };
+  return { calls, streams, draftRequests, writes, applies, reverts, history, resets, promotes, overlay };
 }
 
 async function open(store: ReturnType<typeof backend>) {
@@ -249,6 +258,17 @@ describe("chat-only lorebook changes", () => {
     expect(store.resets[0]).toMatchObject({ conversation_id: "c1", lorebook_id: "world", entry_id: "e2" });
     expect(await sheet.findByText("Lighthouse")).toBeTruthy();
     expect(sheet.queryByText("Changed in this chat")).toBeNull();
+  });
+
+  it("moves a chat version into the lorebook", async () => {
+    const store = backend();
+    store.overlay.changed = ["e1"];
+    const sheet = await open(store);
+    fireEvent.click(await sheet.findByText("Harbour world"));
+    fireEvent.click(await sheet.findByText("Salt Anchor"));
+    fireEvent.click(await screen.findByRole("button", { name: "Move to lorebook" }));
+    await waitFor(() => expect(store.promotes).toHaveLength(1));
+    expect(store.promotes[0]).toMatchObject({ conversation_id: "c1", lorebook_id: "world", entry_id: "e1", expected_revision: 3 });
   });
 
   it("saves and deletes an entry from the chat sheet only in this chat by default", async () => {

@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
-  Button, Collapsible, ListGroup, ListRow, SearchField, Skeleton, Text,
+  Badge, Button, Collapsible, ListGroup, ListRow, SearchField, Skeleton, Text,
 } from "@lettuceai/crisp";
 import { useState } from "react";
 import { isApiFailure, type ApiClient } from "@/api/client";
 import type { PromptSources, PromptSection } from "@/api/generated/bindings";
 import { FailureState } from "@/shared/ui/FailureState";
+import { useChatOwnEntries } from "@/features/fork-lorebook-history";
 import { promptSnapshotQuery } from "../data/queries";
 
 function MoreSources({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
@@ -18,8 +19,9 @@ function MoreSources({ shown, total, onMore }: { shown: number; total: number; o
   />;
 }
 
-function LorebookSources({ sources, sections }: { sources: PromptSources | undefined; sections: PromptSection[] | null }) {
+function LorebookSources({ sources, sections, own }: { sources: PromptSources | undefined; sections: PromptSection[] | null; own: ReadonlySet<string> }) {
   const { t, i18n } = useTranslation("conversations");
+  const { t: fork } = useTranslation("fork-lorebook");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(40);
   const entries = sources?.lorebook_entries;
@@ -38,6 +40,8 @@ function LorebookSources({ sources, sections }: { sources: PromptSources | undef
           {shown.slice(0, limit).map((entry) => <ListRow
             key={`${entry.lorebook_id}:${entry.entry_id}`}
             title={entry.title || t("menu.details.untitled")}
+            // fork: the chat's own version of the entry (fork-lorebook-history).
+            {...(own.has(`${entry.lorebook_id}:${entry.entry_id}`) ? { trailing: <Badge tone="info">{fork("history.thisChat")}</Badge> } : {})}
             description={<Text as="span" variant="caption" className="block truncate">{entry.lorebook_name}</Text>}
           />)}
           {shown.length > limit && <MoreSources shown={limit} total={shown.length} onMore={() => setLimit((value) => value + 40)} />}
@@ -83,6 +87,7 @@ function MemorySources({ sources }: { sources: PromptSources | undefined }) {
 export function MessageSources({ api, conversationId, messageId }: { api: ApiClient; conversationId: string; messageId: string }) {
   const { t } = useTranslation("conversations");
   const snapshot = useQuery(promptSnapshotQuery(api, conversationId, messageId));
+  const own = useChatOwnEntries(api, conversationId, snapshot.data?.used_sources?.lorebook_entries.map((entry) => entry.lorebook_id) ?? []);
   if (snapshot.isPending) return <div className="space-y-2" aria-hidden="true"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>;
   if (snapshot.isError) return isApiFailure(snapshot.error) && snapshot.error.code === "not_found"
     ? <Text variant="hint">{t("menu.sources.notRecorded")}</Text>
@@ -90,7 +95,7 @@ export function MessageSources({ api, conversationId, messageId }: { api: ApiCli
   const sources = snapshot.data.used_sources ?? undefined;
   if (sources && sources.lorebook_entries.length === 0 && sources.memories.length === 0) return null;
   return <div className="space-y-2">
-    <LorebookSources sources={sources} sections={snapshot.data.sections} />
+    <LorebookSources sources={sources} sections={snapshot.data.sections} own={own} />
     <MemorySources sources={sources} />
   </div>;
 }

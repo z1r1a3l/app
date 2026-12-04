@@ -481,6 +481,63 @@ pub(crate) fn overlaid_in(
     Ok(Some(lettuce_context::fork_lorebook::resolve(&details, &rows, &path)))
 }
 
+/// Copies `source`'s unpromoted chat rows anchored at copied messages to the
+/// copy, re-anchored at the new message ids. Only rows of the variant each
+/// message shows at copy time come along (the copy has new variant ids, so
+/// the rows are stored with any variant).
+pub(crate) fn copy_overlay_in(
+    connection: &rusqlite::Connection,
+    source: lettuce_types::ConversationId,
+    (target, branch): (lettuce_types::ConversationId, lettuce_types::ConversationBranchId),
+    message_ids: &HashMap<lettuce_types::MessageId, lettuce_types::MessageId>,
+) -> rusqlite::Result<usize> {
+    if message_ids.is_empty() {
+        return Ok(0);
+    }
+    let mapped: HashMap<String, String> =
+        message_ids.iter().map(|(old, new)| (old.to_string(), new.to_string())).collect();
+    let mut statement = connection.prepare(
+        "SELECT f.id, f.anchor_message_id, f.anchor_variant, m.active_candidate_id, m.active_revision_id
+           FROM fork_lorebook_changes f
+           LEFT JOIN conversation_messages m ON m.conversation_id = f.conversation_id AND m.id = f.anchor_message_id
+          WHERE f.scope = 'chat' AND f.conversation_id = ?1 AND f.promoted_at IS NULL
+          ORDER BY f.created_at, f.rowid",
+    )?;
+    let rows = statement
+        .query_map(params![source.to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut copied = 0;
+    for (id, anchor, variant, candidate, revision) in rows {
+        let Some(new_anchor) = mapped.get(&anchor) else { continue };
+        let shown = match (candidate, revision) {
+            (Some(candidate), _) => format!("c:{candidate}"),
+            (None, Some(revision)) => format!("r:{revision}"),
+            _ => String::new(),
+        };
+        if !variant.is_empty() && variant != shown {
+            continue;
+        }
+        copied += connection.execute(
+            "INSERT INTO fork_lorebook_changes
+             (id, lorebook_id, entry_id, scope, kind, origin, conversation_id, branch_id,
+              anchor_message_id, anchor_variant, job_id, reverts_change_id, before_json, after_json, created_at)
+             SELECT ?2, lorebook_id, entry_id, scope, kind, origin, ?3, ?4, ?5, '', job_id, reverts_change_id,
+                    before_json, after_json, created_at
+               FROM fork_lorebook_changes WHERE id = ?1",
+            params![id, uuid::Uuid::new_v4().to_string(), target.to_string(), branch.to_string(), new_anchor],
+        )?;
+    }
+    Ok(copied)
+}
+
 /// Why a chat-only write could not be stored.
 #[derive(Debug)]
 pub enum ChatApplyError {
@@ -581,6 +638,31 @@ impl ApiOperationTransaction<'_, '_> {
         lorebook_id: lettuce_types::LorebookId,
     ) -> rusqlite::Result<Option<lettuce_context::fork_lorebook::Overlaid>> {
         overlaid_in(self.transaction, conversation_id, lorebook_id)
+    }
+
+    /// Marks the chat rows of `entry_id` that the chat's active branch sees as
+    /// promoted (moved into the shared book), so they stop applying anywhere.
+    /// Returns how many rows were marked.
+    pub fn fork_lorebook_chat_mark_promoted(
+        &self,
+        conversation_id: &str,
+        lorebook_id: lettuce_types::LorebookId,
+        entry_id: &str,
+        now: lettuce_types::TimestampMillis,
+    ) -> rusqlite::Result<usize> {
+        let rows = overlay_rows_in(self.transaction, conversation_id, &lorebook_id.to_string())?;
+        let path = shown_path_in(self.transaction, conversation_id)?;
+        let mut marked = 0;
+        for row in lettuce_context::fork_lorebook::visible_rows(&rows, &path) {
+            if row.entry_id != entry_id {
+                continue;
+            }
+            marked += self.transaction.execute(
+                "UPDATE fork_lorebook_changes SET promoted_at = ?2 WHERE id = ?1 AND promoted_at IS NULL",
+                params![row.id, now.get()],
+            )?;
+        }
+        Ok(marked)
     }
 
     /// Drops this chat's own version of `entry_id` (every changed, added or

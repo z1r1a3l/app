@@ -319,6 +319,90 @@ pub async fn fork_lorebook_chat_reset(
         .await
 }
 
+/// Moves a chat's version of one entry into the shared book.
+pub async fn fork_lorebook_promote(
+    context: &ApiContext,
+    request: dto::ForkLorebookPromoteRequest,
+) -> Result<dto::ForkLorebookChatBookView, ApiError> {
+    let digest = crate::api::jobs::local::digest(&request)?;
+    let id: LorebookId = parse_id(&request.lorebook_id, "lorebook_id")?;
+    let expected = revision(request.expected_revision, "expected_revision")?;
+    let conversation_id = require(&request.conversation_id, "conversation_id")?;
+    let entry_id = parse_id::<LorebookEntryId>(&request.entry_id, "entry_id")?.to_string();
+    context
+        .blocking(move |context| {
+            context
+                .backend()
+                .database()
+                .commit_api_operation(
+                    "fork_lorebook_promote",
+                    &request.client_operation_id,
+                    &digest,
+                    context.now(),
+                    |scope| {
+                        let not_found = || Failure(api_error(ApiErrorCode::NotFound, "lorebook not found"));
+                        let overlaid = scope
+                            .fork_lorebook_chat_overlaid(&conversation_id, id)
+                            .map_err(failure)?
+                            .ok_or_else(not_found)?;
+                        let shown = overlaid.details.entries.iter().find(|entry| entry.id.to_string() == entry_id);
+                        let shared = scope.fork_lorebook_details(id).map_err(failure)?.ok_or_else(not_found)?;
+                        let mutation = match (overlaid.states.get(&entry_id), shown) {
+                            (Some(EntryOverlayState::Changed), Some(entry)) => LorebookEntryMutation::Update {
+                                entry_id: entry.id,
+                                draft: draft_of(entry),
+                            },
+                            (Some(EntryOverlayState::Added), Some(entry)) => LorebookEntryMutation::Add {
+                                draft: draft_of(entry),
+                                target: insertion(entry.ordinal, shared.entries.len()),
+                            },
+                            (Some(EntryOverlayState::Deleted), _) => LorebookEntryMutation::Remove {
+                                entry_id: parse_id(&entry_id, "entry_id").map_err(Failure)?,
+                            },
+                            _ => {
+                                return Err(Failure(invalid_field(
+                                    "entry_id",
+                                    "the entry has no version of its own in this chat",
+                                )));
+                            }
+                        };
+                        let anchor = scope
+                            .fork_lorebook_chat_anchor(&conversation_id, None)
+                            .map_err(failure)?;
+                        let mark = scope.fork_lorebook_change_mark().map_err(failure)?;
+                        scope
+                            .mutate_lorebook_entries(id, expected, vec![mutation], context.now())
+                            .map_err(|error| Failure(error.into_api_error()))?;
+                        scope
+                            .fork_lorebook_change_tag(
+                                &id.to_string(),
+                                mark,
+                                &ForkLorebookChangeProvenance {
+                                    origin: Some(ForkLorebookChangeOrigin::Promote),
+                                    conversation_id: Some(conversation_id.clone()),
+                                    branch_id: anchor.branch_id,
+                                    anchor_message_id: anchor.message_id,
+                                    anchor_variant: anchor.variant,
+                                    job_ids: HashMap::new(),
+                                    reverts_change_id: String::new(),
+                                },
+                            )
+                            .map_err(failure)?;
+                        scope
+                            .fork_lorebook_chat_mark_promoted(&conversation_id, id, &entry_id, context.now())
+                            .map_err(failure)?;
+                        let after = scope
+                            .fork_lorebook_chat_overlaid(&conversation_id, id)
+                            .map_err(failure)?
+                            .ok_or_else(not_found)?;
+                        Ok::<_, Failure>(chat_book_view(context, &after))
+                    },
+                )
+                .map_err(|error| error.0)
+        })
+        .await
+}
+
 /// The write that undoes `row` on `entries`, or why it cannot.
 fn revert_mutation(
     row: &ForkLorebookChangeRow,

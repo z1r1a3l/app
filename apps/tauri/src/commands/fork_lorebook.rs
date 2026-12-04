@@ -53,3 +53,13 @@ pub async fn fork_lorebook_chat_reset(
     let context = context.snapshot()?;
     api::fork_lorebook_chat_reset(&context, request).await
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn fork_lorebook_promote(
+    context: State<'_, ApiContextSlot>,
+    request: dto::ForkLorebookPromoteRequest,
+) -> Result<dto::ForkLorebookChatBookView, ApiError> {
+    let context = context.snapshot()?;
+    api::fork_lorebook_promote(&context, request).await
+}

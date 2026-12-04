@@ -448,3 +448,108 @@ async fn chat_only_keywords_and_entries_drive_this_chats_activation_only() {
     assert_eq!(preview(other.clone(), "A dragon lands").await, vec!["Dragon"]);
     assert!(preview(other, "A wyvern under the moon").await.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn promote_moves_a_chat_version_into_the_book_and_copies_carry_chat_changes() {
+    use crate::api::conversation_duplicate;
+    use crate::api::conversations::turns_tests::replied_chat;
+
+    let harness = harness(Reply::Text("A reply"));
+    let (chat, reply) = replied_chat(&harness, "promote").await;
+    let book = create(
+        &harness,
+        "book",
+        "World",
+        vec![entry("Аква", "богиня", Some("Аква")), entry("Город", "Аксель", Some("Город"))],
+    )
+    .await;
+    let book_id = book.lorebook.id.clone();
+    let aqua = book.entries[0].id.clone();
+    let town = book.entries[1].id.clone();
+    let applied = fork_lorebook_apply(
+        &harness.context,
+        dto::ForkLorebookApplyRequest {
+            client_operation_id: "chat".into(),
+            lorebook_id: book_id.clone(),
+            expected_revision: book.lorebook.revision,
+            scope: dto::ForkLorebookChangeScope::Chat,
+            origin: dto::ForkLorebookApplyOrigin::ChatEditor,
+            conversation_id: chat.clone(),
+            anchor_message_id: Some(reply),
+            changes: vec![
+                dto::ForkLorebookApplyChange { mutation: update(&aqua, "Аква", "богиня воды"), job_id: None },
+                dto::ForkLorebookApplyChange {
+                    mutation: dto::LorebookEntryMutationInput::Add { entry: entry("Луна", "красная", Some("луна")), index: None },
+                    job_id: None,
+                },
+            ],
+        },
+    )
+    .await
+    .expect("chat apply");
+    let moon = applied.added[0].clone();
+
+    // A duplicate with messages keeps the chat's version; the shared book does not.
+    let copy = conversation_duplicate(
+        &harness.context,
+        dto::ConversationDuplicateRequest {
+            conversation_id: chat.clone(),
+            with_messages: true,
+            title: None,
+            client_operation_id: "dup".into(),
+        },
+    )
+    .await
+    .expect("duplicate");
+    let copied = chat_view(&harness, &copy.conversation_id, &book_id).await;
+    assert_eq!(content(&copied, &aqua), Some("богиня воды"));
+    assert_eq!(copied.added.len(), 1);
+    let empty = conversation_duplicate(
+        &harness.context,
+        dto::ConversationDuplicateRequest {
+            conversation_id: chat.clone(),
+            with_messages: false,
+            title: None,
+            client_operation_id: "dup-empty".into(),
+        },
+    )
+    .await
+    .expect("duplicate without messages");
+    assert!(chat_view(&harness, &empty.conversation_id, &book_id).await.changed.is_empty());
+
+    let promote = |key: &'static str, entry_id: String, revision: u64| {
+        fork_lorebook_promote(
+            &harness.context,
+            dto::ForkLorebookPromoteRequest {
+                client_operation_id: key.into(),
+                conversation_id: chat.clone(),
+                lorebook_id: book_id.clone(),
+                entry_id,
+                expected_revision: revision,
+            },
+        )
+    };
+    let unchanged = promote("p0", town, book.lorebook.revision).await.expect_err("nothing to promote");
+    assert_eq!(unchanged.code, ApiErrorCode::InvalidInput);
+    let promoted = promote("p1", aqua.clone(), book.lorebook.revision).await.expect("promote edit");
+    assert!(promoted.changed.is_empty(), "the chat follows the book again");
+    assert_eq!(content(&promoted, &aqua), Some("богиня воды"));
+    let shared = lorebook_get(&harness.context, dto::LorebookGetRequest { lorebook_id: book_id.clone() })
+        .await
+        .expect("get");
+    assert_eq!(shared.entries[0].content, "богиня воды");
+    let rows = history(&harness, &book_id).await;
+    assert_eq!(rows[0].origin, dto::ForkLorebookChangeOrigin::Promote);
+    assert_eq!(rows[0].scope, dto::ForkLorebookChangeScope::Global);
+    assert!(rows.iter().any(|row| row.scope == dto::ForkLorebookChangeScope::Chat && row.promoted_at.is_some()));
+
+    let promoted = promote("p2", moon, promoted.book.lorebook.revision).await.expect("promote add");
+    assert!(promoted.added.is_empty());
+    assert_eq!(promoted.book.entries.iter().filter(|e| e.title == "Луна").count(), 1, "shown once, from the book");
+    let shared = lorebook_get(&harness.context, dto::LorebookGetRequest { lorebook_id: book_id.clone() })
+        .await
+        .expect("get");
+    assert_eq!(shared.entries.len(), 3);
+    // The copy keeps its own rows: promoting in one chat does not touch another.
+    assert_eq!(chat_view(&harness, &copy.conversation_id, &book_id).await.added.len(), 1);
+}

@@ -237,4 +237,12 @@ fn chat_rows_sync_with_their_anchor_and_stay_chat_only() {
     assert_eq!(overlay.len(), 1);
     let shared = lettuce_context::LorebookRepository::get(&client, created.book.id).expect("get").expect("book");
     assert_eq!(shared.entries[0].content, entry.content, "the shared book stays as it was");
+    host.connection()
+        .expect("lock")
+        .execute("UPDATE fork_lorebook_changes SET promoted_at = 9 WHERE id = 'chat-row'", [])
+        .expect("promote");
+    sync_all(&host, &client, 10);
+    let rows = client.fork_lorebook_changes(&id, None).expect("rows");
+    assert_eq!(rows.iter().find(|row| row.id == "chat-row").and_then(|row| row.promoted_at), Some(9));
+    assert!(super::overlay_rows_in(&client.connection().expect("lock"), "chat-1", &id).expect("overlay").is_empty());
 }

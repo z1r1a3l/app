@@ -162,3 +162,19 @@ pub struct ForkLorebookChatResetRequest {
     pub lorebook_id: String,
     pub entry_id: Option<String>,
 }
+
+/// Moves this chat's version of one entry into the shared book: a changed
+/// entry overwrites the shared one, a chat-only entry is added, an entry
+/// deleted in the chat is deleted from the book. The chat then follows the
+/// shared book for that entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct ForkLorebookPromoteRequest {
+    pub client_operation_id: String,
+    pub conversation_id: String,
+    pub lorebook_id: String,
+    pub entry_id: String,
+    #[cfg_attr(feature = "specta", specta(type = specta_typescript::Number))]
+    pub expected_revision: u64,
+}

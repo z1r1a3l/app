@@ -348,6 +348,7 @@ export const commands = {
 	forkLorebookRevert: (request: ForkLorebookRevertRequest) => typedError<LorebookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_revert", { request })),
 	forkLorebookChatView: (request: ForkLorebookChatViewRequest) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_chat_view", { request })),
 	forkLorebookChatReset: (request: ForkLorebookChatResetRequest) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_chat_reset", { request })),
+	forkLorebookPromote: (request: ForkLorebookPromoteRequest) => typedError<ForkLorebookChatBookView_Serialize, ApiError_Serialize>(__TAURI_INVOKE("fork_lorebook_promote", { request })),
 	macroVarsGet: (request: MacroVarsRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_get", { request })),
 	macroVarsReplace: (request: MacroVarsReplaceRequest) => typedError<MacroVarsView, ApiError_Serialize>(__TAURI_INVOKE("macro_vars_replace", { request })),
 	macroPreview: (request: MacroPreviewRequest) => typedError<MacroPreviewResult, ApiError_Serialize>(__TAURI_INVOKE("macro_preview", { request })),
@@ -3267,6 +3268,20 @@ export type ForkLorebookHistoryRequest = {
 /**  Newest first. */
 export type ForkLorebookHistoryView = {
 	changes: ForkLorebookChangeView[],
+};
+
+/**
+ *  Moves this chat's version of one entry into the shared book: a changed
+ *  entry overwrites the shared one, a chat-only entry is added, an entry
+ *  deleted in the chat is deleted from the book. The chat then follows the
+ *  shared book for that entry.
+ */
+export type ForkLorebookPromoteRequest = {
+	client_operation_id: string,
+	conversation_id: string,
+	lorebook_id: string,
+	entry_id: string,
+	expected_revision: number,
 };
 
 /**

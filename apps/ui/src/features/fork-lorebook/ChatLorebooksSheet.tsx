@@ -60,6 +60,8 @@ interface Editing {
   fromProposal?: string;
   /** The message a chat-only save is anchored at (the chat's head when null). */
   anchor?: string | null;
+  /** The entry is this chat's own version (it can be moved into the book). */
+  own?: boolean;
 }
 
 export function ChatLorebooksSheet({
@@ -231,6 +233,29 @@ export function ChatLorebooksSheet({
     }
   };
 
+  /** Moves this chat's version of one entry into the shared book. */
+  const promote = async (bookId: string, entryId: string) => {
+    setResetting(`promote:${entryId}`);
+    try {
+      const current = await freshBook(bookId);
+      const view = await api.call("forkLorebookPromote", {
+        client_operation_id: crypto.randomUUID(),
+        conversation_id: conversationId,
+        lorebook_id: bookId,
+        entry_id: entryId,
+        expected_revision: current.lorebook.revision,
+      });
+      client.setQueryData(chatBookKey(conversationId, bookId), view);
+      await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
+      setEditing(null);
+      toast.success(t("chat.promoted"));
+    } catch (error) {
+      fail(error);
+    } finally {
+      setResetting(null);
+    }
+  };
+
   /** Drops this chat's version of one entry (every entry when null) from here on. */
   const reset = async (bookId: string, entryId: string | null) => {
     setResetting(entryId ?? "all");
@@ -397,7 +422,7 @@ export function ChatLorebooksSheet({
                     description={<span className="line-clamp-2">{entry.content}</span>}
                     className={entry.enabled ? undefined : "opacity-60"}
                     chevron
-                    onClick={() => setEditing({ book: view.book, entry })}
+                    onClick={() => setEditing({ book: view.book, entry, own: changed.has(entry.id) || added.has(entry.id) })}
                   />
                 ))}
               </ListGroup>
@@ -410,15 +435,26 @@ export function ChatLorebooksSheet({
                     title={<span className="truncate text-fg-3 line-through">{entry.title || t("untitled")}</span>}
                     description={<span className="line-clamp-1">{entry.content}</span>}
                     trailing={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={resetting === entry.id}
-                        disabled={resetting !== null}
-                        onClick={() => void reset(screen.bookId, entry.id)}
-                      >
-                        {t("chat.restore")}
-                      </Button>
+                      <span className="flex flex-wrap justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={resetting === entry.id}
+                          disabled={resetting !== null}
+                          onClick={() => void reset(screen.bookId, entry.id)}
+                        >
+                          {t("chat.restore")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={resetting === `promote:${entry.id}`}
+                          disabled={resetting !== null}
+                          onClick={() => void promote(screen.bookId, entry.id)}
+                        >
+                          {t("chat.promote")}
+                        </Button>
+                      </span>
                     }
                   />
                 ))}
@@ -567,7 +603,23 @@ export function ChatLorebooksSheet({
           open
           phone={phone}
           write={chatEntryWrite(api, { conversationId, scope, anchor: editing.anchor ?? null })}
-          footerExtra={<ScopeChoice value={scope} onChange={setScope} />}
+          footerExtra={
+            <div className="space-y-2">
+              {editing.own && editing.entry && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  block
+                  loading={resetting === `promote:${editing.entry.id}`}
+                  disabled={resetting !== null}
+                  onClick={() => void promote(editing.book.lorebook.id, editing.entry!.id)}
+                >
+                  {t("chat.promote")}
+                </Button>
+              )}
+              <ScopeChoice value={scope} onChange={setScope} />
+            </div>
+          }
           {...(editing.entry ? { onDelete: () => void removeEntry(editing) } : {})}
           onClose={() => setEditing(null)}
           onSaved={() => {

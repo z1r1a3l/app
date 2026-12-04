@@ -651,6 +651,14 @@ impl crate::ApiOperationTransaction<'_, '_> {
                 &message_ids,
             )?;
         }
+        // fork: the chat's own lorebook changes anchored at copied messages.
+        crate::fork_lorebook_changes::copy_overlay_in(
+            self.transaction,
+            command.source_conversation_id,
+            (command.target_conversation_id, command.target_branch_id),
+            &message_ids,
+        )
+        .map_err(slice::db)?;
         if let Some(head) = result.last().copied() {
             let at = self.transaction.query_row("SELECT updated_at FROM conversation_messages WHERE conversation_id = ?1 AND id = ?2", rusqlite::params![command.target_conversation_id.to_string(), head.to_string()], |row| row.get::<_, i64>(0)).map_err(slice::db)?;
 

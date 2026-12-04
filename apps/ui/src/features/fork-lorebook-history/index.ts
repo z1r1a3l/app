@@ -5,3 +5,4 @@ export { LorebookHistory, LorebookHistorySheet } from "./LorebookHistory";
 export { CHANGED_SINCE, historyKey, historyQuery } from "./history-data";
 export { WordDiff } from "./WordDiff";
 export { tokens } from "./tokens";
+export { chatBookKey, chatBookQuery, useChatOwnEntries } from "./chat-marks";

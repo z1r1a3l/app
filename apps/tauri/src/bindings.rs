@@ -364,6 +364,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::fork_lorebook::fork_lorebook_revert,
             commands::fork_lorebook::fork_lorebook_chat_view,
             commands::fork_lorebook::fork_lorebook_chat_reset,
+            commands::fork_lorebook::fork_lorebook_promote,
             commands::fork_macros::macro_vars_get,
             commands::fork_macros::macro_vars_replace,
             commands::fork_macros::macro_preview,

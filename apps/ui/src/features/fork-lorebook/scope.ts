@@ -1,15 +1,12 @@
 // Fork (z1r1a3l): where a lorebook write made from a chat goes: only this chat
 // (an overlay anchored at a message, see crates/lettuce-context/src/fork_lorebook.rs)
 // or the shared book. The last choice is remembered; "only this chat" is the default.
-import { queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "@/api/client";
 import type {
   ForkLorebookApplyRequest_Deserialize,
-  ForkLorebookChatBookView_Serialize,
   LorebookEntriesMutateRequest,
   LorebookView_Serialize,
 } from "@/api/generated/bindings";
-import { queryKeys } from "@/api/query-keys";
 
 export type WriteScope = "chat" | "global";
 
@@ -32,18 +29,7 @@ export function saveScope(scope: WriteScope): void {
   }
 }
 
-/** Under `lorebooks.all`, so every lorebook write refreshes it. */
-export const chatBookKey = (conversationId: string, bookId: string) =>
-  [...queryKeys.lorebooks.all, "fork-chat-book", conversationId, bookId] as const;
-
-/** The book as this chat sees it on its active branch. */
-export function chatBookQuery(api: ApiClient, conversationId: string, bookId: string) {
-  return queryOptions({
-    queryKey: chatBookKey(conversationId, bookId),
-    queryFn: (): Promise<ForkLorebookChatBookView_Serialize> =>
-      api.call("forkLorebookChatView", { conversation_id: conversationId, lorebook_id: bookId }),
-  });
-}
+export { chatBookKey, chatBookQuery } from "@/features/fork-lorebook-history";
 
 /** How an entry edited in the chat sheet is saved: through `forkLorebookApply` in `scope`. */
 export function chatEntryWrite(
