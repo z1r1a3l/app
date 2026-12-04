@@ -202,3 +202,39 @@ fn history_syncs_to_another_database_without_duplicating_rows() {
     assert_eq!(rows[0].after_entry().expect("after").content, "Аксель, город новичков");
     assert_eq!(rows, host.fork_lorebook_changes(&id, None).expect("host rows"));
 }
+
+#[test]
+fn chat_rows_sync_with_their_anchor_and_stay_chat_only() {
+    let host = open();
+    let client = open();
+    let created = book(&host);
+    let id = created.book.id.to_string();
+    let entry = created.entries[0].clone();
+    host.connection()
+        .expect("lock")
+        .execute(
+            "INSERT INTO fork_lorebook_changes
+             (id, lorebook_id, entry_id, scope, kind, origin, conversation_id, branch_id,
+              anchor_message_id, anchor_variant, job_id, reverts_change_id, before_json, after_json, created_at)
+             VALUES ('chat-row', ?1, ?2, 'chat', 'edit', 'chat_editor', 'chat-1', 'b1', 'm1', 'c:x', '', '', ?3, ?4, 5)",
+            rusqlite::params![
+                id,
+                entry.id.to_string(),
+                serde_json::to_string(&entry).expect("json"),
+                r#"{"content":"только в чате"}"#,
+            ],
+        )
+        .expect("chat row");
+    sync_all(&host, &client, 6);
+    let rows = client.fork_lorebook_changes(&id, None).expect("rows");
+    assert_eq!(rows, host.fork_lorebook_changes(&id, None).expect("host rows"));
+    let row = rows.iter().find(|row| row.id == "chat-row").expect("synced chat row");
+    assert_eq!(row.scope, LorebookChangeScope::Chat);
+    assert_eq!((row.anchor_message_id.as_str(), row.anchor_variant.as_str()), ("m1", "c:x"));
+    assert_eq!(row.after_entry().expect("after").content, "только в чате");
+    assert_eq!(row.after_entry().expect("after").title, entry.title, "untouched fields come from before");
+    let overlay = super::overlay_rows_in(&client.connection().expect("lock"), "chat-1", &id).expect("overlay");
+    assert_eq!(overlay.len(), 1);
+    let shared = lettuce_context::LorebookRepository::get(&client, created.book.id).expect("get").expect("book");
+    assert_eq!(shared.entries[0].content, entry.content, "the shared book stays as it was");
+}

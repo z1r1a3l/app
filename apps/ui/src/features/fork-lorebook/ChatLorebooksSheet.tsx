@@ -208,6 +208,29 @@ export function ChatLorebooksSheet({
     }
   };
 
+  /** Deletes the entry being edited, only in this chat or from the shared book (the scope choice). */
+  const removeEntry = async (target: Editing) => {
+    if (!target.entry) return;
+    try {
+      const view = await api.call("forkLorebookApply", {
+        client_operation_id: crypto.randomUUID(),
+        lorebook_id: target.book.lorebook.id,
+        expected_revision: target.book.lorebook.revision,
+        scope,
+        origin: "chat_editor",
+        conversation_id: conversationId,
+        anchor_message_id: target.anchor ?? null,
+        changes: [{ mutation: { type: "remove", entry_id: target.entry.id }, job_id: null }],
+      });
+      client.setQueryData(chatBookKey(conversationId, target.book.lorebook.id), view);
+      await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
+      setEditing(null);
+      toast.success(t("chat.deleted"));
+    } catch (error) {
+      fail(error);
+    }
+  };
+
   /** Drops this chat's version of one entry (every entry when null) from here on. */
   const reset = async (bookId: string, entryId: string | null) => {
     setResetting(entryId ?? "all");
@@ -545,6 +568,7 @@ export function ChatLorebooksSheet({
           phone={phone}
           write={chatEntryWrite(api, { conversationId, scope, anchor: editing.anchor ?? null })}
           footerExtra={<ScopeChoice value={scope} onChange={setScope} />}
+          {...(editing.entry ? { onDelete: () => void removeEntry(editing) } : {})}
           onClose={() => setEditing(null)}
           onSaved={() => {
             if (editing.fromProposal) dropProposal(editing.fromProposal);

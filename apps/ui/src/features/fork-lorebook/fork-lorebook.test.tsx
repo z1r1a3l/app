@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ForkLorebookApplyRequest_Deserialize,
   ForkLorebookChangeView,
+  ForkLorebookChatResetRequest,
   ForkLorebookRevertRequest,
   LorebookEntriesMutateRequest,
   LorebookEntryDraftRequest,
@@ -46,6 +47,19 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
   const applies: ForkLorebookApplyRequest_Deserialize[] = [];
   const reverts: ForkLorebookRevertRequest[] = [];
   const history: ForkLorebookChangeView[] = [];
+  const resets: ForkLorebookChatResetRequest[] = [];
+  /** What this chat changed in "world" (the chat view lays it over the book). */
+  const overlay: { changed: string[]; deleted: string[] } = { changed: [], deleted: [] };
+  const chatView = (id: string) => {
+    const book = id === "terms" ? terms : world;
+    if (id === "terms") return { book, changed: [], added: [], deleted: [] };
+    return {
+      book: { ...book, entries: book.entries.filter((entry) => !overlay.deleted.includes(entry.id)) },
+      changed: overlay.changed,
+      added: [],
+      deleted: book.entries.filter((entry) => overlay.deleted.includes(entry.id)),
+    };
+  };
   let jobs = 0;
   const calls: MockCallHandlers = {
     appStatus: () => ok({ ...mockAppStatus, ui_state: { onboarding: { completed: true } } }),
@@ -75,8 +89,15 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
     forkLorebookApply: (request) => {
       applies.push(request);
       writes.push({ ...request, mutations: request.changes.map((change) => change.mutation) } as never);
-      world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
-      return ok(world);
+      if (request.scope === "global") world = { ...world, lorebook: { ...world.lorebook, revision: world.lorebook.revision + 1 } };
+      return ok(chatView(request.lorebook_id));
+    },
+    forkLorebookChatView: ({ lorebook_id }) => ok(chatView(lorebook_id)),
+    forkLorebookChatReset: (request) => {
+      resets.push(request);
+      overlay.changed = [];
+      overlay.deleted = [];
+      return ok(chatView(request.lorebook_id));
     },
     forkLorebookHistory: () => ok({ changes: history }),
     forkLorebookRevert: (request) => {
@@ -94,7 +115,7 @@ function backend(drafts: Record<string, Parameters<typeof fixtureJob>[1]> = {}) 
       return ok(fixtureJob(job_id, drafts[key] ?? { type: "lorebook_no_entry", reason: "Nothing new." }));
     },
   };
-  return { calls, streams, draftRequests, writes, applies, reverts, history };
+  return { calls, streams, draftRequests, writes, applies, reverts, history, resets, overlay };
 }
 
 async function open(store: ReturnType<typeof backend>) {
@@ -167,7 +188,7 @@ describe("chat lorebook shortcut", () => {
     });
     // Recorded in the lorebook history with this chat, the newest source message and the draft job.
     expect(store.applies[0]).toMatchObject({
-      scope: "global",
+      scope: "chat",
       origin: "chat_review",
       conversation_id: "c1",
       anchor_message_id: "a2",
@@ -190,6 +211,59 @@ describe("chat lorebook shortcut", () => {
     await waitFor(() => expect(store.writes).toHaveLength(1));
     expect(store.writes[0]!.mutations).toHaveLength(1);
     expect(store.writes[0]!.mutations[0]).toMatchObject({ entry_id: "e2" });
+  });
+});
+
+describe("chat-only lorebook changes", () => {
+  it("defaults to this chat, remembers the whole-lorebook choice, and labels it", async () => {
+    const drafts = {
+      "Salt Anchor": { type: "lorebook_entry_draft" as const, draft: { title: "Salt Anchor", content: "Run by Mara.", keywords: ["salt anchor"], always_active: false } },
+    };
+    const store = backend(drafts);
+    const sheet = await open(store);
+    fireEvent.click(await sheet.findByText("Review a lorebook"));
+    await pickBook(sheet, "Harbour world");
+    fireEvent.click(sheet.getByRole("button", { name: "Start review" }));
+    expect(await sheet.findByText("1 entry needs changes. Tick what to keep.")).toBeTruthy();
+    const choice = sheet.getByRole("radiogroup", { name: "Where to save" });
+    expect(within(choice).getByRole("radio", { name: "Only in this chat" }).getAttribute("aria-checked")).toBe("true");
+    expect(sheet.getByText(/Other chats and earlier branches/)).toBeTruthy();
+    fireEvent.click(within(choice).getByRole("radio", { name: "Whole lorebook" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Apply 1" }));
+    await waitFor(() => expect(store.applies).toHaveLength(1));
+    expect(store.applies[0]).toMatchObject({ scope: "global" });
+    expect(localStorage.getItem("lettuce.fork.lorebookScope")).toBe("global");
+  });
+
+  it("marks entries changed or deleted in this chat and restores them", async () => {
+    const store = backend();
+    store.overlay.changed = ["e1"];
+    store.overlay.deleted = ["e2"];
+    const sheet = await open(store);
+    fireEvent.click(await sheet.findByText("Harbour world"));
+    expect(await sheet.findByText("Changed in this chat")).toBeTruthy();
+    expect(sheet.getByText("Deleted in this chat (1)")).toBeTruthy();
+    expect(sheet.getByText("2 entries differ in this chat.")).toBeTruthy();
+    fireEvent.click(sheet.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(store.resets).toHaveLength(1));
+    expect(store.resets[0]).toMatchObject({ conversation_id: "c1", lorebook_id: "world", entry_id: "e2" });
+    expect(await sheet.findByText("Lighthouse")).toBeTruthy();
+    expect(sheet.queryByText("Changed in this chat")).toBeNull();
+  });
+
+  it("saves and deletes an entry from the chat sheet only in this chat by default", async () => {
+    const store = backend();
+    const sheet = await open(store);
+    fireEvent.click(await sheet.findByText("Harbour world"));
+    fireEvent.click(await sheet.findByText("Lighthouse"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete entry" }));
+    await waitFor(() => expect(store.applies).toHaveLength(1));
+    expect(store.applies[0]).toMatchObject({
+      scope: "chat",
+      origin: "chat_editor",
+      conversation_id: "c1",
+      changes: [{ mutation: { type: "remove", entry_id: "e2" } }],
+    });
   });
 });
 

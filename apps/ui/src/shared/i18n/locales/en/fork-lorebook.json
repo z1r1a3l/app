@@ -146,6 +146,31 @@
     },
     "changedSince": "The entry has changed again since. Reverting will overwrite those later changes too.",
     "revertAnyway": "Revert anyway",
-    "reverted": "Change reverted"
+    "reverted": "Change reverted",
+    "thisChat": "This chat"
+  },
+  "scope": {
+    "label": "Where to save",
+    "chat": "Only in this chat",
+    "global": "Whole lorebook",
+    "hint": {
+      "chat": "Other chats and earlier branches keep the lorebook as it is.",
+      "global": "Changes the shared lorebook for every chat that uses it."
+    }
+  },
+  "chat": {
+    "changed": "Changed in this chat",
+    "added": "Only in this chat",
+    "summary_one": "{{count}} entry differs in this chat.",
+    "summary_other": "{{count}} entries differ in this chat.",
+    "resetAll": "Reset to lorebook",
+    "resetDone": "This chat uses the lorebook again",
+    "hidden_one": "Deleted in this chat ({{count}})",
+    "hidden_other": "Deleted in this chat ({{count}})",
+    "restore": "Restore",
+    "restored": "Entry restored",
+    "deleted": "Entry deleted",
+    "promote": "Move to lorebook",
+    "promoted": "Moved to the lorebook"
   }
 }

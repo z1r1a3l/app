@@ -39,6 +39,7 @@ function ChangeCard({
     <div className="space-y-2 rounded-2xl border border-line bg-surface-1 p-3" data-testid="lorebook-change">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{title}</span>
+        {change.scope === "chat" && <Badge tone="info">{t("history.thisChat")}</Badge>}
         <Badge tone={kindTone[change.kind]}>{t(`history.kind.${change.kind}`)}</Badge>
       </div>
       <p className="text-xs text-fg-3">
@@ -78,10 +79,13 @@ function ChangeCard({
 
 export function LorebookHistory({
   lorebookId,
+  conversationId,
   beforeWrite,
   onReverted,
 }: {
   lorebookId: string;
+  /** In a chat: that chat's own changes are shown, other chats' are left out. */
+  conversationId?: string;
   /** Runs before a revert (the library editor flushes its queued writes). */
   beforeWrite?: () => Promise<unknown>;
   onReverted?: (view: LorebookView_Serialize) => void;
@@ -119,11 +123,14 @@ export function LorebookHistory({
 
   if (history.isPending) return <LoadingState label={t("loading")} />;
   if (history.isError) return <FailureState error={history.error} onRetry={() => void history.refetch()} />;
-  if (history.data.length === 0) return <EmptyState size="sm" title={t("history.empty")} description={t("history.emptyHint")} />;
+  const changes = history.data.filter(
+    (change) => change.scope === "global" || (conversationId !== undefined && change.conversation_id === conversationId),
+  );
+  if (changes.length === 0) return <EmptyState size="sm" title={t("history.empty")} description={t("history.emptyHint")} />;
   return (
     <div className="space-y-3 pb-1">
       <p className="text-xs text-fg-3">{t("history.intro")}</p>
-      {history.data.map((change) => (
+      {changes.map((change) => (
         <ChangeCard
           key={change.id}
           change={change}
