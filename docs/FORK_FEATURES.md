@@ -1,8 +1,8 @@
 # LettuceAI Next fork: feature overview for the upstream team
 
 - **Fork:** https://github.com/z1r1a3l/app, branch `fork/next` (license: AGPL-3.0, same as upstream).
-- **Compared:** `origin/fork/next` @ `9616ec47e` against `upstream/refactor/lettuceai-next` @ `a6140cc1e` (2026-11-30). The fork has merged that upstream head; upstream's own `a6140cc1e` (runtime cancellation for lorebook and soul-writer jobs) is **not** a fork change and is not listed.
-- **Size of the net difference:** 306 files, +33,953 / −202 lines. 184 new files hold about 90% of the added lines (30,606 of 33,953; this includes the generated bindings, fixtures and locale files). Edits to upstream files are mostly one- to ten-line hooks.
+- **Compared:** `origin/fork/next` @ `17404edb3` (APK `fork.37`) against `upstream/refactor/lettuceai-next` @ `a6140cc1e` (2026-11-30). The fork has merged that upstream head; upstream's own `a6140cc1e` (runtime cancellation for lorebook and soul-writer jobs) is **not** a fork change and is not listed.
+- **Size of the net difference:** 331 files, +38,450 / −213 lines. 202 new files hold about 90% of the added lines (34,772 of 38,450; this includes the generated bindings, fixtures and locale files). Edits to upstream files are mostly one- to ten-line hooks.
 - **Build:** an Android APK (aarch64) built by a fork-only GitHub workflow. The app installs next to the official app (separate application id).
 - **What this document is:** the features as they work in the fork *today*. It is not a history. Each entry says what it does, how it is built, and what it depends on, so it can be picked on its own.
 
@@ -116,6 +116,7 @@
   - Backup field `fork_lorebook` (`fork_lorebook_backup.rs`, omitted when empty so upstream builds still read the backup) and sync kind `fork_lorebook_change`.
   - UI: `features/fork-lorebook-history/` (history list, `WordDiff`, chat-book query) and `features/fork-lorebook/scope.ts`, `ScopeChoice.tsx`; `LorebookEntrySheet` gained `write` and `footerExtra` props; History button in `LorebookEditorPage`; a badge in `MessageSources.tsx`.
 - **Depends on:** the chat UI part builds on 2a. Backend and history work without it.
+- **Tested:** Rust and UI tests, plus a device test of APK `fork.37` (chat-only edit hidden on an earlier branch, history and revert, move to lorebook).
 - **Known limits:** the prompt-source label shows the chat's current version, not the state at generation time. A chat-only change cannot be reverted from the history list; use Restore or Reset in the chat.
 
 ---
