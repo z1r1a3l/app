@@ -382,6 +382,224 @@ impl ApiOperationTransaction<'_, '_> {
     }
 }
 
+/// `(message id, shown variant)` of the active branch's shown path, oldest
+/// first; tombstoned messages are left out.
+pub(crate) fn shown_path_in(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE chain(id, parent, depth) AS (
+             SELECT m.id, m.parent_message_id, 0 FROM conversations c
+               JOIN conversation_branches b ON b.conversation_id = c.id AND b.id = c.active_branch_id
+               JOIN conversation_messages m ON m.conversation_id = c.id AND m.id = b.head_message_id
+              WHERE c.id = ?1
+             UNION ALL
+             SELECT m.id, m.parent_message_id, chain.depth + 1 FROM chain
+               JOIN conversation_messages m ON m.conversation_id = ?1 AND m.id = chain.parent
+         )
+         SELECT m.id, m.active_candidate_id, m.active_revision_id, m.visibility
+           FROM chain JOIN conversation_messages m ON m.conversation_id = ?1 AND m.id = chain.id
+          ORDER BY chain.depth DESC",
+    )?;
+    let rows = statement
+        .query_map(params![conversation_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, _, _, visibility)| visibility != "tombstoned")
+        .map(|(id, candidate, revision, _)| {
+            let variant = match (candidate, revision) {
+                (Some(candidate), _) => format!("c:{candidate}"),
+                (None, Some(revision)) => format!("r:{revision}"),
+                _ => String::new(),
+            };
+            (id, variant)
+        })
+        .collect())
+}
+
+fn overlay_rows_in(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+    lorebook_id: &str,
+) -> rusqlite::Result<Vec<lettuce_context::fork_lorebook::OverlayRow>> {
+    use lettuce_context::fork_lorebook::{OverlayKind, OverlayRow};
+    let mut statement = connection.prepare(
+        "SELECT id, entry_id, kind, after_json, anchor_message_id, anchor_variant, created_at
+           FROM fork_lorebook_changes
+          WHERE scope = 'chat' AND conversation_id = ?1 AND lorebook_id = ?2 AND promoted_at IS NULL
+          ORDER BY created_at, rowid",
+    )?;
+    statement
+        .query_map(params![conversation_id, lorebook_id], |row| {
+            let after: String = row.get(3)?;
+            Ok(OverlayRow {
+                id: row.get(0)?,
+                entry_id: row.get(1)?,
+                kind: match row.get::<_, String>(2)?.as_str() {
+                    "add" => OverlayKind::Add,
+                    "delete" => OverlayKind::Delete,
+                    "reset" => OverlayKind::Reset,
+                    _ => OverlayKind::Edit,
+                },
+                after: serde_json::from_str(&after).unwrap_or(serde_json::Value::Null),
+                anchor_message_id: row.get(4)?,
+                anchor_variant: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?
+        .collect()
+}
+
+/// A book as a chat sees it now (its active branch); `None` when the book is gone.
+pub(crate) fn overlaid_in(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+    lorebook_id: lettuce_types::LorebookId,
+) -> rusqlite::Result<Option<lettuce_context::fork_lorebook::Overlaid>> {
+    let Some(details) = crate::lorebook::lorebook_adapter::load_details(connection, lorebook_id)? else {
+        return Ok(None);
+    };
+    let rows = overlay_rows_in(connection, conversation_id, &lorebook_id.to_string())?;
+    let path = shown_path_in(connection, conversation_id)?;
+    Ok(Some(lettuce_context::fork_lorebook::resolve(&details, &rows, &path)))
+}
+
+/// Why a chat-only write could not be stored.
+#[derive(Debug)]
+pub enum ChatApplyError {
+    NotFound,
+    NoAnchor,
+    Lorebook(lettuce_context::LorebookRepositoryError),
+    Storage(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for ChatApplyError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl ApiOperationTransaction<'_, '_> {
+    /// Applies `mutations` to the book as this chat sees it and stores the
+    /// differences as chat rows anchored at `anchor`. The shared book is not
+    /// touched. Returns the book as the chat sees it afterwards.
+    pub fn fork_lorebook_chat_apply(
+        &self,
+        lorebook_id: lettuce_types::LorebookId,
+        conversation_id: &str,
+        mutations: Vec<lettuce_context::LorebookEntryMutation>,
+        provenance: &LorebookChangeProvenance,
+        now: lettuce_types::TimestampMillis,
+    ) -> Result<lettuce_context::fork_lorebook::Overlaid, ChatApplyError> {
+        use lettuce_context::fork_lorebook::EntryPatch;
+        if provenance.anchor_message_id.is_empty() {
+            return Err(ChatApplyError::NoAnchor);
+        }
+        let before = overlaid_in(self.transaction, conversation_id, lorebook_id)?
+            .ok_or(ChatApplyError::NotFound)?;
+        let mut entries = before.details.entries.clone();
+        for mutation in mutations {
+            crate::lorebook::lorebook_adapter::apply_entry_mutation(lorebook_id, &mut entries, mutation, now)
+                .map_err(ChatApplyError::Lorebook)?;
+        }
+        let old: HashMap<_, _> = before.details.entries.iter().map(|entry| (entry.id, entry)).collect();
+        let mut rows: Vec<(LorebookChangeKind, String, String, String)> = Vec::new();
+        let json = |value: &dyn erased::Json| value.json();
+        for entry in &entries {
+            match old.get(&entry.id) {
+                None => rows.push((LorebookChangeKind::Add, entry.id.to_string(), "null".into(), json(entry)?)),
+                Some(previous) => {
+                    let patch = EntryPatch::between(previous, entry);
+                    if !patch.is_empty() {
+                        rows.push((LorebookChangeKind::Edit, entry.id.to_string(), json(*previous)?, json(&patch)?));
+                    }
+                }
+            }
+        }
+        let kept: std::collections::HashSet<_> = entries.iter().map(|entry| entry.id).collect();
+        for entry in &before.details.entries {
+            if !kept.contains(&entry.id) {
+                rows.push((LorebookChangeKind::Delete, entry.id.to_string(), json(entry)?, "null".into()));
+            }
+        }
+        // Never older than what the chat already has, so the fold keeps order
+        // even when the clock steps back.
+        let latest: Option<i64> = self.transaction.query_row(
+            "SELECT MAX(created_at) FROM fork_lorebook_changes WHERE scope = 'chat' AND conversation_id = ?1",
+            params![conversation_id],
+            |row| row.get(0),
+        )?;
+        let at = latest.map_or(now.get(), |latest| now.get().max(latest + 1));
+        for (kind, entry_id, before_json, after_json) in rows {
+            self.transaction.execute(
+                "INSERT INTO fork_lorebook_changes
+                 (id, lorebook_id, entry_id, scope, kind, origin, conversation_id, branch_id,
+                  anchor_message_id, anchor_variant, job_id, reverts_change_id, before_json, after_json, created_at)
+                 VALUES (?1, ?2, ?3, 'chat', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    lorebook_id.to_string(),
+                    entry_id,
+                    kind.as_str(),
+                    provenance.origin.unwrap_or(LorebookChangeOrigin::ChatEditor).as_str(),
+                    conversation_id,
+                    provenance.branch_id,
+                    provenance.anchor_message_id,
+                    provenance.anchor_variant,
+                    provenance.job_ids.get(&entry_id).cloned().unwrap_or_default(),
+                    provenance.reverts_change_id,
+                    before_json,
+                    after_json,
+                    at,
+                ],
+            )?;
+        }
+        Ok(overlaid_in(self.transaction, conversation_id, lorebook_id)?.ok_or(ChatApplyError::NotFound)?)
+    }
+}
+
+mod erased {
+    pub trait Json {
+        fn json(&self) -> rusqlite::Result<String>;
+    }
+    impl<T: serde::Serialize> Json for T {
+        fn json(&self) -> rusqlite::Result<String> {
+            serde_json::to_string(self).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+        }
+    }
+}
+
+/// Overlay rows for prompt assembly (`lettuce_context::fork_lorebook`).
+pub struct DatabaseLorebookOverlaySource(pub std::sync::Weak<Database>);
+
+impl lettuce_context::fork_lorebook::LorebookOverlaySource for DatabaseLorebookOverlaySource {
+    fn rows(&self, conversation_id: &str, lorebook_id: &str) -> Vec<lettuce_context::fork_lorebook::OverlayRow> {
+        let Some(database) = self.0.upgrade() else {
+            return Vec::new();
+        };
+        let Ok(connection) = database.connection() else {
+            return Vec::new();
+        };
+        overlay_rows_in(&connection, conversation_id, lorebook_id).unwrap_or_else(|error| {
+            tracing::warn!(%error, "lorebook chat overlay could not be read");
+            Vec::new()
+        })
+    }
+
+    fn alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
 /// Where in a chat a write was made.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatAnchor {
@@ -407,6 +625,22 @@ impl Database {
     ) -> Result<Option<LorebookChangeRow>, DatabaseError> {
         let connection = self.connection()?;
         Ok(get_in(&connection, id)?)
+    }
+
+    /// A book as `conversation_id` sees it now.
+    pub fn fork_lorebook_overlaid(
+        &self,
+        conversation_id: &str,
+        lorebook_id: lettuce_types::LorebookId,
+    ) -> Result<Option<lettuce_context::fork_lorebook::Overlaid>, DatabaseError> {
+        let connection = self.connection()?;
+        Ok(overlaid_in(&connection, conversation_id, lorebook_id)?)
+    }
+
+    /// `(message id, shown variant)` of a chat's active branch.
+    pub fn fork_lorebook_shown_path(&self, conversation_id: &str) -> Result<Vec<(String, String)>, DatabaseError> {
+        let connection = self.connection()?;
+        Ok(shown_path_in(&connection, conversation_id)?)
     }
 
     /// Drops rows of deleted lorebooks and chat rows of deleted chats. Never

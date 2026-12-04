@@ -295,9 +295,12 @@ where
             lore_scan_text(keyword_window, &history, None, scan_depth);
         let recent_text = &scan_text[..];
 
+        // fork: chat overlays of lorebooks follow the shown path (fork_lorebook).
+        let lore_path = crate::generation::fork_prompt_helper::overlay_path(&request);
         let lore_entries = self
             .turn_lore(
                 &aggregate.conversation,
+                &lore_path,
                 speaker_character,
                 persona.as_ref().map(|persona| persona.id),
                 live_group
@@ -1148,6 +1151,7 @@ where
     pub(crate) fn turn_lore(
         &self,
         conversation: &lettuce_conversations::Conversation,
+        path: &[(String, String)],
         speaker: Option<CharacterId>,
         persona: Option<PersonaId>,
         disable_character_lorebooks: bool,
@@ -1157,7 +1161,7 @@ where
     ) -> Result<TurnLore, ContextAssemblyError> {
         let mut lore = TurnLore::default();
         for tier in
-            self.live_lorebook_tiers(conversation, speaker, persona, disable_character_lorebooks)?
+            self.live_lorebook_tiers(conversation, path, speaker, persona, disable_character_lorebooks)?
         {
             let activation =
                 resolve_lorebook_activation(&tier, scan_text, latest_user_message, scan_depth)
@@ -1298,8 +1302,10 @@ where
             composer,
             usize::from(scan_depth),
         );
+        let lore_path = crate::generation::fork_prompt_helper::path_of(visible.iter().copied());
         let lore = self.turn_lore(
             conversation,
+            &lore_path,
             speaker.filter(|_| !direct),
             persona.as_ref().map(|persona| persona.id),
             live_group
@@ -1374,6 +1380,7 @@ where
     fn live_lorebook_tiers(
         &self,
         conversation: &lettuce_conversations::Conversation,
+        path: &[(String, String)],
         speaker: Option<CharacterId>,
         persona: Option<PersonaId>,
         disable_character_lorebooks: bool,
@@ -1473,6 +1480,7 @@ where
                 vec![group_books, speaker_books]
             }
         };
+        let conversation_id = conversation.id.to_string();
         tiers
             .into_iter()
             .map(|tier| {
@@ -1482,7 +1490,14 @@ where
                             provenance,
                             lorebook_id,
                             details: LorebookRepository::get(self.sources, lorebook_id)
-                                .map_err(|_| ContextAssemblyError::ConversationUnavailable)?,
+                                .map_err(|_| ContextAssemblyError::ConversationUnavailable)?
+                                .map(|details| {
+                                    lettuce_context::fork_lorebook::overlay_details(
+                                        &conversation_id,
+                                        path,
+                                        details,
+                                    )
+                                }),
                         })
                     })
                     .collect()

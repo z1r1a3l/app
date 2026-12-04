@@ -165,6 +165,23 @@ where
             .ok_or(LorebookEntryPreparationError::SourceUnavailable {
                 reason: "the lorebook is missing".to_owned(),
             })?;
+        // fork: the writer sees the book as this chat does (its overlay on the
+        // active branch), so updates start from the chat's own version.
+        let lorebook = {
+            let timeline = load_timeline(
+                self.sources,
+                request.conversation_id,
+                conversation.active_branch_id,
+            )?;
+            let path = crate::generation::fork_prompt_helper::path_of(timeline.iter().filter(|item| {
+                item.message.visibility != lettuce_conversations::MessageVisibility::Tombstoned
+            }));
+            lettuce_context::fork_lorebook::overlay_details(
+                &request.conversation_id.to_string(),
+                &path,
+                lorebook,
+            )
+        };
 
         let messages_enabled = matches!(
             request.source,

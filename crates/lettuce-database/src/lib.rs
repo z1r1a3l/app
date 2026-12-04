@@ -6656,7 +6656,8 @@ pub use fork_helper::{
 mod fork_memory_turns;
 mod fork_lorebook_changes;
 pub use fork_lorebook_changes::{
-    ChatAnchor as ForkLorebookChatAnchor, LorebookChangeKind as ForkLorebookChangeKind,
+    ChatAnchor as ForkLorebookChatAnchor, ChatApplyError as ForkLorebookChatApplyError,
+    DatabaseLorebookOverlaySource, LorebookChangeKind as ForkLorebookChangeKind,
     LorebookChangeOrigin as ForkLorebookChangeOrigin,
     LorebookChangeProvenance as ForkLorebookChangeProvenance,
     LorebookChangeRow as ForkLorebookChangeRow, LorebookChangeScope as ForkLorebookChangeScope,

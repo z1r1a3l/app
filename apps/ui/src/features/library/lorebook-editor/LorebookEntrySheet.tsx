@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
@@ -64,6 +64,8 @@ export function LorebookEntrySheet({
   beforeWrite,
   ownRevision,
   initial,
+  write,
+  footerExtra,
 }: {
   book: LorebookView_Serialize;
   entry: LorebookEntryView | null;
@@ -76,6 +78,10 @@ export function LorebookEntrySheet({
   ownRevision?: () => number;
   /** Fork: prefill fields (a generated draft or proposed update) over the entry or a blank one. */
   initial?: Partial<LorebookEntryInput_Serialize>;
+  /** Fork: saves through this instead of the shared book (chat-only lorebook changes). */
+  write?: (request: LorebookEntriesMutateRequest) => Promise<LorebookView_Serialize>;
+  /** Fork: shown above the footer buttons (the chat / whole-lorebook choice). */
+  footerExtra?: ReactNode;
 }) {
   const { t } = useTranslation("lorebook-editor");
   const { t: common } = useTranslation();
@@ -121,10 +127,10 @@ export function LorebookEntrySheet({
           ],
         };
       }
-      return api.call("lorebookEntriesMutate", pending.current);
+      return write ? write(pending.current) : api.call("lorebookEntriesMutate", pending.current);
     },
     onSuccess: async (value) => {
-      client.setQueryData(bookKey, value);
+      if (!write) client.setQueryData(bookKey, value);
       await client.invalidateQueries({ queryKey: queryKeys.lorebooks.all });
       onSaved?.(value);
       onClose();
@@ -226,6 +232,8 @@ export function LorebookEntrySheet({
       size="lg"
       title={t(entry ? "editTitle" : "newTitle")}
       footer={
+        <div className="space-y-2">
+        {footerExtra}
         <div className="flex items-center gap-2">
           {entry && onDelete && (
             <IconButton label={t("deleteEntry")} variant="ghost" disabled={busy} onClick={onDelete}>
@@ -247,6 +255,7 @@ export function LorebookEntrySheet({
           >
             {t("save")}
           </Button>
+        </div>
         </div>
       }
     >

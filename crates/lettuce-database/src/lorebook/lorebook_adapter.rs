@@ -568,7 +568,7 @@ pub(crate) fn create_in(
     insert_lorebook_details(tx, &details)
 }
 
-fn apply_entry_mutation(
+pub(crate) fn apply_entry_mutation(
     id: LorebookId,
     entries: &mut Vec<LorebookEntry>,
     mutation: LorebookEntryMutation,

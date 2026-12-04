@@ -36,6 +36,25 @@ pub(crate) fn path_of<'a>(
         .collect()
 }
 
+/// The shown path a lorebook chat overlay is resolved against: the request's
+/// timeline without tombstoned messages and without the reply being
+/// regenerated or continued (its own changes do not count for the new
+/// attempt), like the helper state.
+pub(crate) fn overlay_path(request: &ContextRequest) -> Vec<(String, String)> {
+    let skip = request
+        .timeline
+        .iter()
+        .find(|item| {
+            item.message.id == request.source_message_id
+                && item.message.role == MessageRole::Assistant
+        })
+        .map(|item| item.message.id);
+    path_of(request.timeline.iter().filter(|item| {
+        Some(item.message.id) != skip
+            && item.message.visibility != lettuce_conversations::MessageVisibility::Tombstoned
+    }))
+}
+
 /// The state the main model should see for `request`.
 pub(crate) fn state_for_request(request: &ContextRequest, rows: &[StoredDelta]) -> HelperState {
     let skip = request

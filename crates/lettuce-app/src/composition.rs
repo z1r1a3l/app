@@ -87,6 +87,9 @@ impl AppBackend {
         lettuce_context::fork_helper::set_state_source(Arc::new(
             lettuce_database::DatabaseHelperStateSource(Arc::downgrade(&database)),
         ));
+        lettuce_context::fork_lorebook::set_overlay_source(Arc::new(
+            lettuce_database::DatabaseLorebookOverlaySource(Arc::downgrade(&database)),
+        ));
         // fork: lorebook history rows of deleted books and chats.
         if let Err(error) = database.fork_lorebook_changes_prune() {
             tracing::warn!(%error, "lorebook history of deleted books could not be pruned");
