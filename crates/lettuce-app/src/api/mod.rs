@@ -205,7 +205,10 @@ pub use memory::read::{group_companion_memory_get, memory_get, memory_summary_pa
 mod serial_events;
 
 pub use jobs::LorebookHandler;
-pub use lorebooks::fork_history::{fork_lorebook_apply, fork_lorebook_history, fork_lorebook_revert};
+pub use lorebooks::fork_history::{
+    fork_lorebook_apply, fork_lorebook_chat_reset, fork_lorebook_chat_view, fork_lorebook_history,
+    fork_lorebook_revert,
+};
 pub use lorebooks::jobs::{lorebook_entry_draft, lorebook_keywords_draft};
 pub use lorebooks::projects::*;
 

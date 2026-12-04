@@ -127,3 +127,38 @@ pub struct ForkLorebookRevertRequest {
     pub expected_revision: u64,
     pub force: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct ForkLorebookChatViewRequest {
+    pub conversation_id: String,
+    pub lorebook_id: String,
+}
+
+/// A book as one chat sees it on its active branch: the shared book with the
+/// chat's own changes on top.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct ForkLorebookChatBookView {
+    pub book: crate::LorebookView,
+    /// Shared entries this chat changed.
+    pub changed: Vec<String>,
+    /// Entries only this chat has.
+    pub added: Vec<String>,
+    /// Shared entries this chat hides, as they are in the shared book.
+    pub deleted: Vec<LorebookEntryView>,
+}
+
+/// Drops this chat's version of one entry (all of them when `entry_id` is
+/// none) from the current message on; earlier branches keep theirs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(deny_unknown_fields)]
+pub struct ForkLorebookChatResetRequest {
+    pub client_operation_id: String,
+    pub conversation_id: String,
+    pub lorebook_id: String,
+    pub entry_id: Option<String>,
+}

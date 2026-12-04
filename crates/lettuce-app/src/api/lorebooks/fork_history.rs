@@ -9,8 +9,9 @@ use lettuce_context::{
     LorebookEntry, LorebookEntryDraft, LorebookEntryInsertionTarget, LorebookEntryMutation,
 };
 use lettuce_contracts::{self as dto, ApiError, ApiErrorCode};
+use lettuce_context::fork_lorebook::{EntryOverlayState, Overlaid};
 use lettuce_database::{
-    ForkLorebookChangeKind, ForkLorebookChangeOrigin, ForkLorebookChangeProvenance,
+    ForkLorebookChatApplyError, ForkLorebookChangeKind, ForkLorebookChangeOrigin, ForkLorebookChangeProvenance,
     ForkLorebookChangeRow, ForkLorebookChangeScope, fork_lorebook_authored_eq,
 };
 use lettuce_types::{LorebookEntryId, LorebookId};
@@ -115,26 +116,82 @@ pub async fn fork_lorebook_history(
         .await
 }
 
+fn chat_error(error: ForkLorebookChatApplyError) -> Failure {
+    Failure(match error {
+        ForkLorebookChatApplyError::NotFound => {
+            api_error(ApiErrorCode::NotFound, "lorebook not found")
+        }
+        ForkLorebookChatApplyError::NoAnchor => invalid_field(
+            "conversation_id",
+            "chat-only lorebook changes need a message in the chat",
+        ),
+        ForkLorebookChatApplyError::Lorebook(error) => error.into_api_error(),
+        ForkLorebookChatApplyError::Storage(error) => storage(error),
+    })
+}
+
+/// The DTO of a book as one chat sees it.
+pub(crate) fn chat_book_view(context: &ApiContext, overlaid: &Overlaid) -> dto::ForkLorebookChatBookView {
+    let mut changed = Vec::new();
+    let mut added = Vec::new();
+    for entry in &overlaid.details.entries {
+        match overlaid.states.get(&entry.id.to_string()) {
+            Some(EntryOverlayState::Changed) => changed.push(entry.id.to_string()),
+            Some(EntryOverlayState::Added) => added.push(entry.id.to_string()),
+            _ => {}
+        }
+    }
+    dto::ForkLorebookChatBookView {
+        book: view(context, &overlaid.details),
+        changed,
+        added,
+        deleted: overlaid.deleted.iter().map(entry_view).collect(),
+    }
+}
+
+fn require(value: &str, field: &str) -> Result<String, ApiError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(invalid_field(field, format!("{field} is required")));
+    }
+    Ok(value.to_owned())
+}
+
+/// A book as a chat sees it on its active branch.
+pub async fn fork_lorebook_chat_view(
+    context: &ApiContext,
+    request: dto::ForkLorebookChatViewRequest,
+) -> Result<dto::ForkLorebookChatBookView, ApiError> {
+    let id: LorebookId = parse_id(&request.lorebook_id, "lorebook_id")?;
+    let conversation_id = require(&request.conversation_id, "conversation_id")?;
+    context
+        .blocking(move |context| {
+            let overlaid = context
+                .backend()
+                .database()
+                .fork_lorebook_overlaid(&conversation_id, id)
+                .map_err(storage)?
+                .ok_or_else(|| api_error(ApiErrorCode::NotFound, "lorebook not found"))?;
+            Ok(chat_book_view(context, &overlaid))
+        })
+        .await
+}
+
 /// Entry writes made from a chat. The whole-lorebook scope writes the shared
 /// book and records the chat, its branch, the anchor message and each draft
-/// job on the history rows of this write.
+/// job on the history rows of this write; the chat scope leaves the shared
+/// book alone and stores the changed fields as the chat's own version,
+/// anchored at that message. Either way the result is the book as the chat
+/// now sees it.
 pub async fn fork_lorebook_apply(
     context: &ApiContext,
     request: dto::ForkLorebookApplyRequest,
-) -> Result<dto::LorebookView, ApiError> {
+) -> Result<dto::ForkLorebookChatBookView, ApiError> {
     let digest = crate::api::jobs::local::digest(&request)?;
     let id: LorebookId = parse_id(&request.lorebook_id, "lorebook_id")?;
     let expected = revision(request.expected_revision, "expected_revision")?;
-    if request.scope == dto::ForkLorebookChangeScope::Chat {
-        return Err(invalid_field(
-            "scope",
-            "chat-only lorebook changes are not available yet",
-        ));
-    }
-    let conversation_id = request.conversation_id.trim().to_owned();
-    if conversation_id.is_empty() {
-        return Err(invalid_field("conversation_id", "conversation_id is required"));
-    }
+    let conversation_id = require(&request.conversation_id, "conversation_id")?;
+    let chat_only = request.scope == dto::ForkLorebookChangeScope::Chat;
     let mut job_ids = HashMap::new();
     let mut mutations = Vec::with_capacity(request.changes.len());
     for change in request.changes {
@@ -163,29 +220,98 @@ pub async fn fork_lorebook_apply(
                     &digest,
                     context.now(),
                     |scope| {
-                        let mark = scope.fork_lorebook_change_mark().map_err(failure)?;
-                        let details = scope
-                            .mutate_lorebook_entries(id, expected, mutations, context.now())
-                            .map_err(|error| Failure(error.into_api_error()))?;
                         let anchor = scope
                             .fork_lorebook_chat_anchor(&conversation_id, anchor_message_id.as_deref())
                             .map_err(failure)?;
-                        scope
-                            .fork_lorebook_change_tag(
-                                &id.to_string(),
-                                mark,
-                                &ForkLorebookChangeProvenance {
-                                    origin: Some(origin),
-                                    conversation_id: Some(conversation_id.clone()),
-                                    branch_id: anchor.branch_id,
-                                    anchor_message_id: anchor.message_id,
-                                    anchor_variant: anchor.variant,
-                                    job_ids,
-                                    reverts_change_id: String::new(),
-                                },
-                            )
+                        let provenance = ForkLorebookChangeProvenance {
+                            origin: Some(origin),
+                            conversation_id: Some(conversation_id.clone()),
+                            branch_id: anchor.branch_id,
+                            anchor_message_id: anchor.message_id,
+                            anchor_variant: anchor.variant,
+                            job_ids,
+                            reverts_change_id: String::new(),
+                        };
+                        let overlaid = if chat_only {
+                            let book = scope
+                                .fork_lorebook_details(id)
+                                .map_err(failure)?
+                                .ok_or_else(|| {
+                                    Failure(api_error(ApiErrorCode::NotFound, "lorebook not found"))
+                                })?;
+                            if book.book.revision != expected {
+                                return Err(Failure(api_error(
+                                    ApiErrorCode::Conflict,
+                                    "lorebook revision changed",
+                                )));
+                            }
+                            scope
+                                .fork_lorebook_chat_apply(id, &conversation_id, mutations, &provenance, context.now())
+                                .map_err(chat_error)?
+                        } else {
+                            let mark = scope.fork_lorebook_change_mark().map_err(failure)?;
+                            scope
+                                .mutate_lorebook_entries(id, expected, mutations, context.now())
+                                .map_err(|error| Failure(error.into_api_error()))?;
+                            scope
+                                .fork_lorebook_change_tag(&id.to_string(), mark, &provenance)
+                                .map_err(failure)?;
+                            scope
+                                .fork_lorebook_chat_overlaid(&conversation_id, id)
+                                .map_err(failure)?
+                                .ok_or_else(|| {
+                                    Failure(api_error(ApiErrorCode::NotFound, "lorebook not found"))
+                                })?
+                        };
+                        Ok::<_, Failure>(chat_book_view(context, &overlaid))
+                    },
+                )
+                .map_err(|error| error.0)
+        })
+        .await
+}
+
+/// Drops a chat's own version of an entry (or of every entry) from its
+/// current message on, so the chat sees the shared book there again.
+pub async fn fork_lorebook_chat_reset(
+    context: &ApiContext,
+    request: dto::ForkLorebookChatResetRequest,
+) -> Result<dto::ForkLorebookChatBookView, ApiError> {
+    let digest = crate::api::jobs::local::digest(&request)?;
+    let id: LorebookId = parse_id(&request.lorebook_id, "lorebook_id")?;
+    let conversation_id = require(&request.conversation_id, "conversation_id")?;
+    let entry_id = request
+        .entry_id
+        .as_deref()
+        .map(|id| parse_id::<LorebookEntryId>(id, "entry_id").map(|id| id.to_string()))
+        .transpose()?;
+    context
+        .blocking(move |context| {
+            context
+                .backend()
+                .database()
+                .commit_api_operation(
+                    "fork_lorebook_chat_reset",
+                    &request.client_operation_id,
+                    &digest,
+                    context.now(),
+                    |scope| {
+                        let anchor = scope
+                            .fork_lorebook_chat_anchor(&conversation_id, None)
                             .map_err(failure)?;
-                        Ok::<_, Failure>(view(context, &details))
+                        let provenance = ForkLorebookChangeProvenance {
+                            origin: Some(ForkLorebookChangeOrigin::ChatEditor),
+                            conversation_id: Some(conversation_id.clone()),
+                            branch_id: anchor.branch_id,
+                            anchor_message_id: anchor.message_id,
+                            anchor_variant: anchor.variant,
+                            job_ids: HashMap::new(),
+                            reverts_change_id: String::new(),
+                        };
+                        let overlaid = scope
+                            .fork_lorebook_chat_reset(id, &conversation_id, entry_id.as_deref(), &provenance, context.now())
+                            .map_err(chat_error)?;
+                        Ok::<_, Failure>(chat_book_view(context, &overlaid))
                     },
                 )
                 .map_err(|error| error.0)

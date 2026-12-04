@@ -565,6 +565,77 @@ impl ApiOperationTransaction<'_, '_> {
         }
         Ok(overlaid_in(self.transaction, conversation_id, lorebook_id)?.ok_or(ChatApplyError::NotFound)?)
     }
+
+    /// The book as `conversation_id` sees it inside this operation.
+    pub fn fork_lorebook_chat_overlaid(
+        &self,
+        conversation_id: &str,
+        lorebook_id: lettuce_types::LorebookId,
+    ) -> rusqlite::Result<Option<lettuce_context::fork_lorebook::Overlaid>> {
+        overlaid_in(self.transaction, conversation_id, lorebook_id)
+    }
+
+    /// Drops this chat's own version of `entry_id` (every changed, added or
+    /// hidden entry when none) from the anchor on: a `reset` row, so a branch
+    /// from before the anchor keeps its version. Returns the book as the chat
+    /// sees it afterwards.
+    pub fn fork_lorebook_chat_reset(
+        &self,
+        lorebook_id: lettuce_types::LorebookId,
+        conversation_id: &str,
+        entry_id: Option<&str>,
+        provenance: &LorebookChangeProvenance,
+        now: lettuce_types::TimestampMillis,
+    ) -> Result<lettuce_context::fork_lorebook::Overlaid, ChatApplyError> {
+        if provenance.anchor_message_id.is_empty() {
+            return Err(ChatApplyError::NoAnchor);
+        }
+        let before = overlaid_in(self.transaction, conversation_id, lorebook_id)?
+            .ok_or(ChatApplyError::NotFound)?;
+        let mut targets: Vec<&String> = before
+            .states
+            .keys()
+            .filter(|id| entry_id.is_none_or(|wanted| wanted == id.as_str()))
+            .collect();
+        targets.sort();
+        let latest: Option<i64> = self.transaction.query_row(
+            "SELECT MAX(created_at) FROM fork_lorebook_changes WHERE scope = 'chat' AND conversation_id = ?1",
+            params![conversation_id],
+            |row| row.get(0),
+        )?;
+        let at = latest.map_or(now.get(), |latest| now.get().max(latest + 1));
+        for id in targets {
+            let shown = before
+                .details
+                .entries
+                .iter()
+                .chain(before.deleted.iter())
+                .find(|entry| entry.id.to_string() == *id);
+            let before_json = match shown {
+                Some(entry) => erased::Json::json(entry)?,
+                None => "null".to_owned(),
+            };
+            self.transaction.execute(
+                "INSERT INTO fork_lorebook_changes
+                 (id, lorebook_id, entry_id, scope, kind, origin, conversation_id, branch_id,
+                  anchor_message_id, anchor_variant, job_id, reverts_change_id, before_json, after_json, created_at)
+                 VALUES (?1, ?2, ?3, 'chat', 'reset', ?4, ?5, ?6, ?7, ?8, '', '', ?9, 'null', ?10)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    lorebook_id.to_string(),
+                    id,
+                    provenance.origin.unwrap_or(LorebookChangeOrigin::ChatEditor).as_str(),
+                    conversation_id,
+                    provenance.branch_id,
+                    provenance.anchor_message_id,
+                    provenance.anchor_variant,
+                    before_json,
+                    at,
+                ],
+            )?;
+        }
+        Ok(overlaid_in(self.transaction, conversation_id, lorebook_id)?.ok_or(ChatApplyError::NotFound)?)
+    }
 }
 
 mod erased {
@@ -579,6 +650,7 @@ mod erased {
 }
 
 /// Overlay rows for prompt assembly (`lettuce_context::fork_lorebook`).
+#[derive(Debug)]
 pub struct DatabaseLorebookOverlaySource(pub std::sync::Weak<Database>);
 
 impl lettuce_context::fork_lorebook::LorebookOverlaySource for DatabaseLorebookOverlaySource {
